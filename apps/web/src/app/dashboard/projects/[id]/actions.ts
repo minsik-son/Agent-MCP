@@ -4,6 +4,7 @@ import { generateTools, parseSpec, SpecError, MAX_SPEC_BYTES } from "@agent-gate
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
+import { callAuthInternal } from "@/lib/auth-internal";
 
 export type UploadState =
   | { error: string }
@@ -131,4 +132,39 @@ export async function updateBaseUrl(projectId: string, _prev: SettingsState, for
   if (error) return { error: error.message };
   revalidatePath(`/dashboard/projects/${projectId}`);
   return { saved: true };
+}
+
+export type SignInState = { error?: string; saved?: boolean } | undefined;
+
+/** Saves how this project's end users sign in (signed handoff, ADR-1). */
+export async function saveSignIn(projectId: string, _prev: SignInState, formData: FormData): Promise<SignInState> {
+  await requireUser();
+  const alg = String(formData.get("handoff_alg") ?? "HS256");
+  const jwksUrl = String(formData.get("handoff_jwks_url") ?? "").trim();
+  const res = await callAuthInternal(`projects/${projectId}/identity-connector`, {
+    method: "PUT",
+    body: {
+      kind: "signed_handoff",
+      connect_url: String(formData.get("connect_url") ?? "").trim(),
+      handoff_alg: alg,
+      ...(alg === "ES256" && jwksUrl ? { handoff_jwks_url: jwksUrl } : {}),
+    },
+  });
+  if (!res.ok) {
+    if (res.status === 400) return { error: String(res.data?.message ?? "Check the URLs and try again.") };
+    return { error: "Could not save. Try again in a moment." };
+  }
+  revalidatePath(`/dashboard/projects/${projectId}`);
+  return { saved: true };
+}
+
+export type SecretState = { error?: string; secret?: string } | undefined;
+
+/** Creates a new handoff signing secret. The value is returned once and never shown again. */
+export async function createHandoffSecret(projectId: string): Promise<SecretState> {
+  await requireUser();
+  const res = await callAuthInternal(`projects/${projectId}/handoff-secret`, { method: "POST" });
+  if (!res.ok || typeof res.data?.secret !== "string") return { error: "Could not create a secret. Try again in a moment." };
+  revalidatePath(`/dashboard/projects/${projectId}`);
+  return { secret: res.data.secret };
 }

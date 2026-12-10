@@ -2,8 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { DATA_REGIONS, type ApiSpecRow, type Project, type ToolRow } from "@/lib/database.types";
-import { gatewayUrl } from "@/lib/env";
+import { authUrl, gatewayUrl } from "@/lib/env";
 import { BaseUrlForm } from "./base-url-form";
+import { SignInSettings, type SignInSettingsProps } from "./sign-in-settings";
 import { SpecUpload } from "./spec-upload";
 import { ToolList } from "./tool-list";
 
@@ -15,7 +16,7 @@ const LATER = [
 export default async function ProjectPage({ params }: PageProps<"/dashboard/projects/[id]">) {
   const { id } = await params;
   const { supabase } = await requireUser();
-  const [{ data }, { data: toolData }, { data: specData }] = await Promise.all([
+  const [{ data }, { data: toolData }, { data: specData }, { data: connectorData }, { data: secretData }] = await Promise.all([
     supabase.from("projects").select("*").eq("id", id).neq("status", "deleted").maybeSingle(),
     supabase
       .from("tools")
@@ -30,11 +31,20 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
       .order("version", { ascending: false })
       .limit(1)
       .maybeSingle(),
+    supabase
+      .from("project_identity_connectors")
+      .select("connect_url, handoff_alg, handoff_jwks_url")
+      .eq("project_id", id)
+      .maybeSingle(),
+    supabase.rpc("project_secret_status", { p_project_id: id }),
   ]);
   if (!data) notFound();
   const project = data as Project;
   const tools = (toolData ?? []) as ToolRow[];
   const spec = specData as ApiSpecRow | null;
+  const connector = connectorData as SignInSettingsProps["connector"];
+  const secretCreatedAt =
+    ((secretData ?? []) as { kind: string; created_at: string }[]).find((s) => s.kind === "handoff_hs256")?.created_at ?? null;
 
   const mcpUrl = `${gatewayUrl.replace(/\/$/, "")}/mcp/${project.slug}`;
   const region = DATA_REGIONS.find((r) => r.value === project.data_region)?.label ?? project.data_region;
@@ -82,6 +92,23 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
               No tools yet. Upload a spec to generate them.
             </div>
           )}
+        </div>
+      </section>
+
+      <section className="mt-8 rounded-xl border border-stone-200 bg-white p-6">
+        <h2 className="text-lg font-medium">End-user sign-in</h2>
+        <p className="mt-1 text-sm text-stone-600">
+          When someone connects an AI assistant, Agent Gate sends them to your app to sign in. Your app tells Agent Gate who
+          they are with a short signed token. Agent Gate never sees their password.
+        </p>
+        <div className="mt-4">
+          <SignInSettings
+            projectId={project.id}
+            slug={project.slug}
+            authUrl={authUrl}
+            connector={connector}
+            secretCreatedAt={secretCreatedAt}
+          />
         </div>
       </section>
 

@@ -1,7 +1,10 @@
-import express, { type Express } from "express";
+import express, { type ErrorRequestHandler, type Express } from "express";
 import type Provider from "oidc-provider";
+import { createSafeFetch } from "@agent-gate/core/net";
 import type { Config } from "./config.ts";
+import type { Envelope } from "./crypto/envelope.ts";
 import { interactionRoutes } from "./interactions.ts";
+import { internalRoutes } from "./internal.ts";
 import { createProvider } from "./provider.ts";
 import { perIpLimit } from "./rate-limit.ts";
 import type { AuthStore } from "./store.ts";
@@ -18,8 +21,10 @@ export type AppConfig = Pick<
   | "DCR_PER_IP_PER_HOUR"
 >;
 
-export function createApp(config: AppConfig, store: AuthStore): { app: Express; provider: Provider } {
+export function createApp(config: AppConfig, store: AuthStore, envelope: Envelope): { app: Express; provider: Provider } {
   const provider = createProvider(config, store);
+  // Business JWKS are fetched like any other outside URL (PR-03).
+  const fetcher = createSafeFetch({ allowHttp: false, allowPrivate: config.ALLOW_PRIVATE_FETCH });
   const app = express();
   app.disable("x-powered-by");
   if (config.NODE_ENV === "production") app.set("trust proxy", 1);
@@ -36,8 +41,23 @@ export function createApp(config: AppConfig, store: AuthStore): { app: Express; 
 
   app.post("/reg", perIpLimit(config.DCR_PER_IP_PER_HOUR, 60 * 60 * 1000));
 
-  app.use(interactionRoutes(provider, store, { devLoginStub: config.DEV_LOGIN_STUB, gatewayPublicUrl: config.GATEWAY_PUBLIC_URL }));
+  app.use(internalRoutes(store, { envelope, allowHttp: config.NODE_ENV !== "production" }));
+  app.use(
+    interactionRoutes(provider, store, {
+      devLoginStub: config.DEV_LOGIN_STUB,
+      gatewayPublicUrl: config.GATEWAY_PUBLIC_URL,
+      issuer: config.AUTH_ISSUER,
+      envelope,
+      fetcher,
+    }),
+  );
   app.use(provider.callback());
+
+  const onError: ErrorRequestHandler = (err, _req, res, _next) => {
+    console.error("[auth] request failed", err);
+    if (!res.headersSent) res.status(500).type("text").send("Something went wrong.");
+  };
+  app.use(onError);
 
   return { app, provider };
 }

@@ -31,6 +31,8 @@ const schema = z
     /** Development only: lets CIMD documents live on localhost. */
     ALLOW_PRIVATE_FETCH: bool("false"),
     /** Dynamic Client Registration requests allowed per IP per hour (ADR-3). */
+    /** Key-encryption key for project secrets (base64 of 32 bytes). AG_KEK_V2… may be added for rotation. */
+    AG_KEK_V1: z.string().optional(),
     DCR_PER_IP_PER_HOUR: z.coerce.number().int().positive().default(20),
   })
   .superRefine((c, ctx) => {
@@ -39,6 +41,7 @@ const schema = z
     if (c.ALLOW_PRIVATE_FETCH) ctx.addIssue({ code: "custom", path: ["ALLOW_PRIVATE_FETCH"], message: "ALLOW_PRIVATE_FETCH is not allowed in production." });
     if (!c.AUTH_JWKS) ctx.addIssue({ code: "custom", path: ["AUTH_JWKS"], message: "AUTH_JWKS is required in production." });
     if (!c.AUTH_COOKIE_KEYS?.length) ctx.addIssue({ code: "custom", path: ["AUTH_COOKIE_KEYS"], message: "AUTH_COOKIE_KEYS is required in production." });
+    if (!c.AG_KEK_V1 || Buffer.from(c.AG_KEK_V1, "base64").length !== 32) ctx.addIssue({ code: "custom", path: ["AG_KEK_V1"], message: "AG_KEK_V1 (base64, 32 bytes) is required in production." });
     if (!c.AUTH_ISSUER.startsWith("https://")) ctx.addIssue({ code: "custom", path: ["AUTH_ISSUER"], message: "AUTH_ISSUER must be https in production." });
     if (!c.SUPABASE_URL || !c.SUPABASE_SERVICE_ROLE_KEY) ctx.addIssue({ code: "custom", path: ["SUPABASE_URL"], message: "Supabase is required in production." });
   });
