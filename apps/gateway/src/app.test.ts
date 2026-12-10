@@ -7,6 +7,7 @@ import { createApp, type AppConfig } from "./app.ts";
 import { InMemoryStore, type GatewayToolRow } from "./store.ts";
 
 const config: AppConfig = {
+  NODE_ENV: "test",
   HOST: "127.0.0.1",
   ALLOWED_HOSTS: undefined,
   ALLOW_PRIVATE_UPSTREAMS: true, // the fake API below runs on localhost
@@ -133,5 +134,25 @@ describe("gateway", () => {
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
     });
     expect(res.status).toBe(404);
+  });
+});
+
+describe("production upstream rules (B-09)", () => {
+  it("refuses http:// and private API URLs", async () => {
+    const store = new InMemoryStore(
+      [{ id: "p3", slug: "prod", name: "Prod Shop", upstreamBaseUrl: "http://127.0.0.1:9/v1" }],
+      { p3: [getOrder] },
+    );
+    const app = createApp({ ...config, NODE_ENV: "production", ALLOW_PRIVATE_UPSTREAMS: false }, store);
+    const server = app.listen(0, "127.0.0.1");
+    await new Promise((r) => server.once("listening", r));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp/prod`;
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+    const result = await client.callTool({ name: "getOrder", arguments: { orderId: "1" } });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain("Only https");
+    await client.close();
+    await close(server);
   });
 });

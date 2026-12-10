@@ -22,7 +22,7 @@ supabase/
 2. 에이전트에 허용할 툴을 켭니다("Turn on all read-only tools"로 조회용만 한 번에 켤 수 있음).
 3. 프로젝트의 MCP URL을 Claude 등에 등록하면, 켜진 툴만 보이고 호출 시 사업자 API를 대신 호출합니다. 응답의 이메일·전화번호 등은 마스킹됩니다.
 
-게이트웨이는 사설망 주소(localhost, 10.x, 169.254.x 등)로의 호출을 막습니다. 로컬에서 테스트 API를 쓰려면 `apps/gateway/.env`에 `ALLOW_PRIVATE_UPSTREAMS=true`를 넣으세요.
+게이트웨이는 연결 시점에 주소를 검사해 공인 주소(global unicast)로만 연결하고(DNS 리바인딩 방지), 프로덕션에서는 `https://` API만 허용합니다. 로컬에서 테스트 API를 쓰려면 `apps/gateway/.env`에 `ALLOW_PRIVATE_UPSTREAMS=true`를 넣으세요.
 
 ## 로컬 실행
 
