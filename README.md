@@ -65,7 +65,8 @@ npx @modelcontextprotocol/inspector   # Streamable HTTP, URL: http://localhost:8
 | 테이블 | 용도 | 쓰기 주체 |
 | --- | --- | --- |
 | `profiles` | 사업자 계정 프로필 (가입 시 자동 생성) | 본인 |
-| `projects` | 에이전트에 여는 API 하나 = 프로젝트 하나, 데이터 저장 지역(ca/us/kr) | 소유자 |
+| `organizations`, `organization_members` | 조직과 멤버(owner/admin/member). 가입 시 개인 조직 자동 생성 | 서비스 롤 |
+| `projects` | 에이전트에 여는 API 하나 = 프로젝트 하나. 조직 소유(`org_id`), 지역은 현재 `ca`만, slug 불변·재사용 금지, 소프트 삭제 | 조직 멤버 |
 | `api_specs` | 업로드된 OpenAPI 원문 | 소유자 |
 | `tools` | OpenAPI 작업 하나 = MCP 툴 하나, on/off·민감도·호출 한도, 인자→HTTP 매핑(`binding`) | 소유자 |
 | `oauth_clients` | 연결된 에이전트 클라이언트 | 서비스 롤 |
@@ -73,7 +74,7 @@ npx @modelcontextprotocol/inspector   # Streamable HTTP, URL: http://localhost:8
 | `consents` | 사용자 × 에이전트별 허용 툴, 만료, 철회 | 서비스 롤 |
 | `audit_logs` | 툴 호출 기록, 마스킹 건수(값은 저장 안 함) | 서비스 롤 |
 
-모든 테이블에 RLS가 켜져 있고, 사업자는 자기 프로젝트의 행만 봅니다.
+모든 테이블에 RLS가 켜져 있고, 사업자는 자기 조직 프로젝트의 행만 봅니다. 콘솔 변경 이력은 `admin_events`에 남깁니다.
 
 ## MVP 로드맵
 
