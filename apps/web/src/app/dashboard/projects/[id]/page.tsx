@@ -19,7 +19,7 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
     supabase.from("projects").select("*").eq("id", id).neq("status", "deleted").maybeSingle(),
     supabase
       .from("tools")
-      .select("id, project_id, name, description, method, path, access, sensitivity, enabled, needs_review")
+      .select("id, project_id, name, description, method, path, access, sensitivity, enabled, needs_review, input_schema")
       .eq("project_id", id)
       .order("path")
       .order("method"),

@@ -1,5 +1,5 @@
 import { Server, type CallToolResult, type Tool } from "@modelcontextprotocol/server";
-import { buildUpstreamRequest, ToolInputError } from "@agent-gate/core";
+import { buildUpstreamRequest, toAgentTool, ToolInputError } from "@agent-gate/core";
 import type { GatewayProject, GatewayToolRow } from "./store.ts";
 import { callUpstream, UpstreamError, type UpstreamOptions } from "./upstream.ts";
 
@@ -15,17 +15,16 @@ export const TOOLS_LIST_CACHE = { ttlMs: 30_000, cacheScope: "private" } as cons
 
 const errorResult = (text: string): CallToolResult => ({ isError: true, content: [{ type: "text", text }] });
 
-function toMcpTool(t: GatewayToolRow): Tool {
-  return {
-    name: t.name,
-    description: t.description ?? `${t.method} ${t.path}`,
-    inputSchema: { ...t.inputSchema, type: "object" },
-    annotations: {
-      readOnlyHint: t.access === "read",
-      destructiveHint: t.method === "DELETE",
-      openWorldHint: true,
-    },
-  };
+const toMcpTool = (t: GatewayToolRow): Tool => toAgentTool(t);
+
+/** B-21: error bodies go back to the agent only as JSON, at most 2 KB. */
+export const MAX_ERROR_BODY_CHARS = 2048;
+
+export function upstreamErrorText(status: number, body: unknown): string {
+  const head = `The API returned HTTP ${status}.`;
+  if (typeof body === "string" || body === null || body === undefined) return head;
+  const json = JSON.stringify(body);
+  return json.length > MAX_ERROR_BODY_CHARS ? `${head}\n${json.slice(0, MAX_ERROR_BODY_CHARS)}…` : `${head}\n${json}`;
 }
 
 /**
@@ -82,11 +81,10 @@ export function buildMcpServer(
     try {
       const request = buildUpstreamRequest(project.upstreamBaseUrl, tool, args);
       const result = await callUpstream(request, upstream);
-      const text = typeof result.body === "string" ? result.body : JSON.stringify(result.body, null, 2);
       // TODO(PR-14): write an audit_logs row (status, latency, result.masked counts).
-      return result.ok
-        ? { content: [{ type: "text", text }] }
-        : errorResult(`The API returned HTTP ${result.status}.\n${text}`);
+      if (!result.ok) return errorResult(upstreamErrorText(result.status, result.body));
+      const text = typeof result.body === "string" ? result.body : JSON.stringify(result.body, null, 2);
+      return { content: [{ type: "text", text }] };
     } catch (e) {
       if (e instanceof ToolInputError || e instanceof UpstreamError) return errorResult(e.message);
       console.error("[gateway] tool call failed", e);

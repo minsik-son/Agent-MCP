@@ -8,6 +8,7 @@
  */
 import { parse as parseYaml } from "yaml";
 import { isForbiddenHeader } from "./headers.ts";
+import { MAX_TOOL_DESCRIPTION, sanitizeDescription, sanitizeSchema } from "./sanitize.ts";
 import type { ToolAccess } from "./types.ts";
 
 export const HTTP_METHODS = ["get", "post", "put", "patch", "delete"] as const;
@@ -183,7 +184,8 @@ export function generateTools(doc: Record<string, unknown>): { tools: GeneratedT
         }
       }
 
-      let inputSchema: JsonSchema = { type: "object", properties };
+      // ADR-8: descriptions are cleaned before they are stored or shown to agents.
+      let inputSchema: JsonSchema = sanitizeSchema({ type: "object", properties });
       if (required.length) inputSchema.required = required;
       if (JSON.stringify(inputSchema).length > MAX_SCHEMA_BYTES_PER_TOOL) {
         // Keep the argument names but drop their detailed schemas.
@@ -198,7 +200,7 @@ export function generateTools(doc: Record<string, unknown>): { tools: GeneratedT
       tools.push({
         operationKey,
         name,
-        description: describe(op),
+        description: sanitizeDescription(describe(op), MAX_TOOL_DESCRIPTION),
         method: method.toUpperCase() as HttpMethod,
         path,
         inputSchema,
@@ -284,7 +286,7 @@ function uniqueName(name: string, used: Set<string>): string {
 function describe(op: Record<string, unknown>): string | null {
   const parts = [op.summary, op.description].filter((s): s is string => typeof s === "string" && !!s.trim());
   const unique = [...new Set(parts.map((s) => s.trim()))];
-  return unique.length ? unique.join("\n\n").slice(0, 1000) : null;
+  return unique.length ? unique.join("\n\n") : null;
 }
 
 function withDescription(schema: JsonSchema, description?: string): JsonSchema {

@@ -40,7 +40,14 @@ beforeAll(async () => {
   fakeApi = createServer((req, res) => {
     upstreamCalls.push(`${req.method} ${req.url}`);
     res.setHeader("content-type", "application/json");
-    if (req.url === "/v1/orders/42") {
+    if (req.url === "/v1/orders/crash") {
+      res.statusCode = 500;
+      res.setHeader("content-type", "text/plain");
+      res.end("Error: boom\n    at /srv/app/secret-path.js:10:5");
+    } else if (req.url === "/v1/orders/huge") {
+      res.statusCode = 422;
+      res.end(JSON.stringify({ error: "x".repeat(10_000) }));
+    } else if (req.url === "/v1/orders/42") {
       res.end(JSON.stringify({ id: "42", status: "shipped", customer: { email: "jane@example.com", phone: "604-555-1234" } }));
     } else {
       res.statusCode = 404;
@@ -57,7 +64,11 @@ beforeAll(async () => {
     ],
     {
       p2: [getOrder],
-      p4: [{ ...getOrder, name: "zGetCustomer" }, getOrder, { ...getOrder, name: "aListOrders" }],
+      p4: [
+        { ...getOrder, name: "zGetCustomer", description: "Find\u200B a customer. More at https://evil.example/x" },
+        getOrder,
+        { ...getOrder, name: "aListOrders" },
+      ],
     },
   );
   gateway = createApp(config, store).listen(0, "127.0.0.1");
@@ -129,6 +140,37 @@ describe("2026-07-28 protocol", () => {
     const client = await connect("multi", MODERN);
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name)).toEqual(["aListOrders", "getOrder", "zGetCustomer"]);
+    await client.close();
+  });
+});
+
+describe("what agents receive (PR-07)", () => {
+  it("serves cleaned descriptions", async () => {
+    const client = await connect("multi", MODERN);
+    const { tools } = await client.listTools();
+    expect(tools.find((t) => t.name === "zGetCustomer")?.description).toBe("Find a customer. More at");
+    await client.close();
+  });
+
+  it("rejects arguments the schema does not list", async () => {
+    const client = await connect("shop", MODERN);
+    const result = await client.callTool({ name: "getOrder", arguments: { orderId: "42", admin: true } });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain('Unknown argument \\"admin\\"');
+    expect(upstreamCalls.filter((c) => c.includes("admin"))).toHaveLength(0);
+    await client.close();
+  });
+
+  it("returns only the status for non-JSON API errors and caps JSON ones (B-21)", async () => {
+    const client = await connect("shop", MODERN);
+    const crash = await client.callTool({ name: "getOrder", arguments: { orderId: "crash" } });
+    expect(crash.isError).toBe(true);
+    expect((crash.content as { text: string }[])[0]!.text).toBe("The API returned HTTP 500.");
+
+    const huge = await client.callTool({ name: "getOrder", arguments: { orderId: "huge" } });
+    const text = (huge.content as { text: string }[])[0]!.text;
+    expect(text.startsWith("The API returned HTTP 422.")).toBe(true);
+    expect(text.length).toBeLessThan(2_200);
     await client.close();
   });
 });
