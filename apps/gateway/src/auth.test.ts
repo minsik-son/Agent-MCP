@@ -103,7 +103,7 @@ describe("discovery (D-2)", () => {
     expect(await res.json()).toEqual({
       resource: `${TEST_GATEWAY}/mcp/alpha`,
       authorization_servers: [TEST_ISSUER],
-      scopes_supported: ["tools.read"],
+      scopes_supported: ["tools.read", "tools.write"],
       bearer_methods_supported: ["header"],
       resource_name: "Alpha Shop",
     });

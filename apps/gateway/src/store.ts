@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { EMPTY_POLICY, parseMaskingPolicy, type BoundParam, type MaskingPolicy, type OperationBinding } from "@agent-gate/core";
 import type { SealedSecret } from "@agent-gate/core/crypto";
+import { ApprovalError } from "./approval.ts";
 import type { AuditRecord, AuditSink } from "./audit.ts";
 import type { Config } from "./config.ts";
 
@@ -52,6 +53,19 @@ export interface GatewayStore extends AuditSink {
   loadConsent(consentId: string): Promise<GatewayConsent | null>;
   /** Encrypted static headers for assertion_header mode. */
   loadUpstreamHeaders(projectId: string): Promise<SealedHeader[]>;
+  /** PR-21: creates or reuses the pending approval for one exact write call. Throws ApprovalError. */
+  requestApproval(input: ApprovalInput): Promise<{ id: string; expiresAt: number; reused: boolean }>;
+  /** PR-21: takes an approved, unused, unexpired approval; null if there is none. */
+  consumeApproval(consentId: string, toolId: string, argsHash: string): Promise<string | null>;
+}
+
+export interface ApprovalInput {
+  id: string;
+  projectId: string;
+  consentId: string;
+  toolId: string;
+  argsHash: string;
+  sealedArgs: SealedSecret;
 }
 
 export interface SealedHeader extends SealedSecret {
@@ -61,6 +75,7 @@ export interface SealedHeader extends SealedSecret {
 
 // PostgREST sends bytea as "\\x…" hex text.
 const fromBytea = (v: unknown) => Buffer.from(String(v).replace(/^\\x/, ""), "hex");
+const toBytea = (b: Buffer) => `\\x${b.toString("hex")}`;
 
 interface ProjectJson {
   id: string;
@@ -152,6 +167,33 @@ export class SupabaseStore implements GatewayStore {
     }));
   }
 
+  async requestApproval(input: ApprovalInput) {
+    const { data, error } = await this.db
+      .rpc("approval_request", {
+        p_id: input.id,
+        p_project_id: input.projectId,
+        p_consent_id: input.consentId,
+        p_tool_id: input.toolId,
+        p_args_hash: input.argsHash,
+        p_key_version: input.sealedArgs.keyVersion,
+        p_nonce: toBytea(input.sealedArgs.nonce),
+        p_ciphertext: toBytea(input.sealedArgs.ciphertext),
+      })
+      .single();
+    if (error) {
+      if (["consent_unavailable", "tool_not_granted", "too_many_pending"].includes(error.message)) throw new ApprovalError(error.message);
+      throw error;
+    }
+    const row = data as { id: string; expires_at: string; reused: boolean };
+    return { id: row.id, expiresAt: Date.parse(row.expires_at), reused: row.reused };
+  }
+
+  async consumeApproval(consentId: string, toolId: string, argsHash: string) {
+    const { data, error } = await this.db.rpc("approval_consume", { p_consent_id: consentId, p_tool_id: toolId, p_args_hash: argsHash });
+    if (error) throw error;
+    return (data as string | null) ?? null;
+  }
+
   /** ADR-13: one RPC per batch. */
   async insertAudit(rows: AuditRecord[]): Promise<void> {
     const { error } = await this.db.rpc("audit_insert_batch", {
@@ -202,6 +244,7 @@ export class InMemoryStore implements GatewayStore {
   readonly reads = { project: 0, consent: 0, headers: 0 };
   readonly headers = new Map<string, SealedHeader[]>();
   readonly audit: AuditRecord[] = [];
+  readonly approvals: (ApprovalInput & { status: "pending" | "approved" | "denied"; expiresAt: number; usedAt: number | null })[] = [];
 
   constructor(projects: Omit<GatewayProject, "tools">[], tools: Record<string, GatewayToolRow[]> = {}) {
     this.projects = projects.map((p) => ({ ...p, tools: [...(tools[p.id] ?? [])].sort((a, b) => a.name.localeCompare(b.name)) }));
@@ -227,6 +270,31 @@ export class InMemoryStore implements GatewayStore {
 
   async insertAudit(rows: AuditRecord[]) {
     this.audit.push(...rows);
+  }
+
+  async requestApproval(input: ApprovalInput) {
+    const existing = this.approvals.find(
+      (a) => a.consentId === input.consentId && a.toolId === input.toolId && a.argsHash === input.argsHash && a.status === "pending" && a.expiresAt > Date.now(),
+    );
+    if (existing) return { id: existing.id, expiresAt: existing.expiresAt, reused: true };
+    const expiresAt = Date.now() + 10 * 60_000;
+    this.approvals.push({ ...input, status: "pending", expiresAt, usedAt: null });
+    return { id: input.id, expiresAt, reused: false };
+  }
+
+  async consumeApproval(consentId: string, toolId: string, argsHash: string) {
+    const a = this.approvals.find(
+      (x) => x.consentId === consentId && x.toolId === toolId && x.argsHash === argsHash && x.status === "approved" && x.usedAt === null && x.expiresAt > Date.now(),
+    );
+    if (!a) return null;
+    a.usedAt = Date.now();
+    return a.id;
+  }
+
+  /** Tests: what the approval page does when the user decides. */
+  decideApproval(id: string, approve: boolean) {
+    const a = this.approvals.find((x) => x.id === id);
+    if (a && a.status === "pending") a.status = approve ? "approved" : "denied";
   }
 }
 

@@ -9,6 +9,8 @@
 import { createRemoteJWKSet, errors as joseErrors, jwtVerify, type JWTVerifyGetKey } from "jose";
 
 export const READ_SCOPE = "tools.read";
+/** Write tools (PR-21): also need a per-call approval. */
+export const WRITE_SCOPE = "tools.write";
 
 const trimSlash = (url: string) => url.replace(/\/+$/, "");
 

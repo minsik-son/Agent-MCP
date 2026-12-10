@@ -41,7 +41,7 @@ export async function createTestAuthority(): Promise<TestAuthority> {
         projectId: project.id,
         endUserId,
         externalSubject: `customer-${endUserId.slice(0, 8)}`,
-        scopes: ["tools.read"],
+        scopes: (opts.scope ?? "tools.read").split(" "),
         expiresAt: Date.now() + 90 * 86_400_000,
         toolIds: tools.map((t) => t.id),
         status: "active",

@@ -1,4 +1,5 @@
 import type { Express, Request, Response } from "express";
+import { randomUUID } from "node:crypto";
 import type { JWTVerifyGetKey } from "jose";
 import { isForbiddenHeader } from "@agent-gate/core";
 import { envelopeFromEnv, type Envelope } from "@agent-gate/core/crypto";
@@ -8,12 +9,13 @@ import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import type { Config } from "./config.ts";
 import { buildMcpServer, GATEWAY_VERSION, type Caller } from "./mcp.ts";
-import { AuthError, createTokenVerifier, READ_SCOPE, remoteJwks, resourceUrl, wwwAuthenticate, type AccessToken } from "./auth.ts";
+import { AuthError, createTokenVerifier, READ_SCOPE, WRITE_SCOPE, remoteJwks, resourceUrl, wwwAuthenticate, type AccessToken } from "./auth.ts";
 import { TtlCache } from "./cache.ts";
 import type { GatewayConsent, GatewayProject, GatewayStore, GatewayToolRow } from "./store.ts";
 import { createSafeFetch } from "@agent-gate/core/net";
 import type { UpstreamOptions } from "./upstream.ts";
 import { AuditQueue } from "./audit.ts";
+import { approvedArgs, canonicalJson } from "./approval.ts";
 
 const jsonRpcError = (res: Response, status: number, code: number, message: string) =>
   res.status(status).json({ jsonrpc: "2.0", error: { code, message }, id: null });
@@ -100,6 +102,16 @@ export function createApp(config: AppConfig, store: GatewayStore, deps: AppDeps 
         endUserId: consent.endUserId,
         clientId: token.clientId,
       }),
+    approvals: {
+      consume: (tool, hash) => store.consumeApproval(consent.id, tool.id, hash),
+      async request(tool, hash, args) {
+        const id = randomUUID();
+        // Only for the approval page to show; sealed and wiped when the user decides (PR-21).
+        const sealedArgs = envelope.seal(canonicalJson(approvedArgs(tool, args)), { projectId: project.id, kind: "approval_args", name: id });
+        const pending = await store.requestApproval({ id, projectId: project.id, consentId: consent.id, toolId: tool.id, argsHash: hash, sealedArgs });
+        return { id: pending.id, url: `${trimSlash(config.AUTH_ISSUER)}/connections/approve/${pending.id}` };
+      },
+    },
     async credentials(tool, requestId): Promise<Record<string, string>> {
       const assertion = await (await signer).sign({
         audience: new URL(project.upstreamBaseUrl!).origin,
@@ -127,8 +139,9 @@ export function createApp(config: AppConfig, store: GatewayStore, deps: AppDeps 
     }
     if (!token.scopes.includes(READ_SCOPE)) throw new AuthError(403, "insufficient_scope", "The token does not allow using tools.");
     const granted = new Set(consent.toolIds);
-    // Write tools wait for per-call approval (PR-21); until then only read tools are served.
-    const allowed = project.tools.filter((t) => granted.has(t.id) && t.access === "read");
+    // Write tools need tools.write on the token and the consent, and then a per-call approval (PR-21).
+    const canWrite = token.scopes.includes(WRITE_SCOPE) && consent.scopes.includes(WRITE_SCOPE);
+    const allowed = project.tools.filter((t) => granted.has(t.id) && (t.access === "read" || canWrite));
     return { allowed, caller: callerFor(project, token, consent) };
   };
   const upstream: UpstreamOptions = {
@@ -166,7 +179,7 @@ export function createApp(config: AppConfig, store: GatewayStore, deps: AppDeps 
     res.json({
       resource: resourceUrl(config.GATEWAY_PUBLIC_URL, project.slug),
       authorization_servers: [config.AUTH_ISSUER],
-      scopes_supported: [READ_SCOPE],
+      scopes_supported: [READ_SCOPE, WRITE_SCOPE],
       bearer_methods_supported: ["header"],
       resource_name: project.name,
     });
