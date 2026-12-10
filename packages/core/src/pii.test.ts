@@ -22,6 +22,30 @@ describe("maskText", () => {
     expect(maskText("card 4111 1111 1111 1111")).toBe("card [REDACTED:************1111]");
   });
 
+  it("handles several emails and near-misses", () => {
+    expect(maskText("a@b.co, x@y and c.d+e@sub.example.org.")).toBe(
+      "[REDACTED:email], x@y and [REDACTED:email].",
+    );
+    expect(maskText("@@@ user@ @host.com")).toBe("@@@ user@ @host.com");
+  });
+
+  it("stays fast on huge strings without @ (B-03)", () => {
+    const big = "a".repeat(1024 * 1024);
+    const t = performance.now();
+    const out = maskText(big);
+    expect(performance.now() - t).toBeLessThan(50);
+    expect(out.endsWith("[TRUNCATED]")).toBe(true);
+    expect(out.length).toBe(64 * 1024 + "[TRUNCATED]".length);
+  });
+
+  it("stays fast on long digit and mixed strings", () => {
+    const digits = "1234567890 ".repeat(5000);
+    const t = performance.now();
+    maskText(digits);
+    maskText("x@".repeat(30000));
+    expect(performance.now() - t).toBeLessThan(200);
+  });
+
   it("leaves ordinary text alone", () => {
     expect(maskText("order #1042 shipped on 2026-12-10")).toBe("order #1042 shipped on 2026-12-10");
   });

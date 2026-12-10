@@ -1,15 +1,41 @@
 import { z } from "zod";
 
-const schema = z.object({
-  PORT: z.coerce.number().int().positive().default(8787),
-  HOST: z.string().default("127.0.0.1"),
-  ALLOWED_HOSTS: z
-    .string()
-    .optional()
-    .transform((v) => (v ? v.split(",").map((h) => h.trim()).filter(Boolean) : undefined)),
-  SUPABASE_URL: z.string().url().optional(),
-  SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
-});
+const schema = z
+  .object({
+    NODE_ENV: z.string().default("development"),
+    PORT: z.coerce.number().int().positive().default(8787),
+    HOST: z.string().default("127.0.0.1"),
+    ALLOWED_HOSTS: z
+      .string()
+      .optional()
+      .transform((v) =>
+        v
+          ? v
+              .split(",")
+              .map((h) => h.trim())
+              .filter(Boolean)
+          : undefined,
+      ),
+    SUPABASE_URL: z.url().optional(),
+    SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
+    // Local development only: lets projects point at http://localhost APIs.
+    ALLOW_PRIVATE_UPSTREAMS: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((v) => v === "true"),
+    UPSTREAM_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
+    UPSTREAM_MAX_RESPONSE_BYTES: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(1_000_000),
+  })
+  // B-20: the private-network escape hatch must never be on in production.
+  .refine((c) => !(c.NODE_ENV === "production" && c.ALLOW_PRIVATE_UPSTREAMS), {
+    message:
+      "ALLOW_PRIVATE_UPSTREAMS=true is not allowed when NODE_ENV=production.",
+    path: ["ALLOW_PRIVATE_UPSTREAMS"],
+  });
 
 export type Config = z.infer<typeof schema>;
 
