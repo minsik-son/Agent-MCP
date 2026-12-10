@@ -1,9 +1,11 @@
 import { createApp } from "./app.ts";
 import { loadConfig } from "./config.ts";
+import { envelopeFromEnv } from "./crypto/envelope.ts";
 import { createStore } from "./store.ts";
 
 const config = loadConfig();
-const { app } = createApp(config, createStore(config));
+const envelope = envelopeFromEnv(process.env, config.NODE_ENV !== "production");
+const { app } = createApp(config, createStore(config), envelope);
 
 app.listen(config.PORT, config.HOST, (error?: Error) => {
   if (error) {

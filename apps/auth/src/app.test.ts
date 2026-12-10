@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp, type AppConfig } from "./app.ts";
+import { Envelope } from "./crypto/envelope.ts";
 import { InMemoryAuthStore } from "./store.ts";
 
 const GATEWAY = "https://gateway.example";
@@ -27,7 +28,7 @@ beforeAll(async () => {
     ALLOW_PRIVATE_FETCH: false,
     DCR_PER_IP_PER_HOUR: 5,
   };
-  const { app } = createApp(config, store);
+  const { app } = createApp(config, store, new Envelope(new Map([[1, Buffer.alloc(32, 1)]]), 1));
   server.on("request", app);
 });
 
@@ -155,7 +156,8 @@ describe("authorization code flow with PKCE", () => {
     expect(res.status).toBe(200);
     expect(res.body.token_type).toBe("Bearer");
     const claims = decodeJwt(res.body.access_token!);
-    expect(claims).toMatchObject({ iss: issuer, aud: RESOURCE, sub: "dev-user", client_id: clientId, scope: "tools.read" });
+    // sub is the end_users id created for the development subject, not the business's own id.
+    expect(claims).toMatchObject({ iss: issuer, aud: RESOURCE, sub: store.endUsers.get("p1/dev-user"), client_id: clientId, scope: "tools.read" });
     expect(claims.exp - claims.iat).toBe(900);
     expect(res.body.refresh_token).toBeTruthy();
     refreshToken = res.body.refresh_token!;

@@ -1162,3 +1162,10 @@ PR #2는 그대로 머지하지 않는다. 아래 4건을 같은 브랜치에 �
   - 인가 코드를 재사용하면 라이브러리가 그 코드로 발급된 토큰을 폐기한다(추가 방어).
   - 리프레시 토큰은 브라우저 세션과 무관하게 grant 만료까지 산다(`expiresWithSession: false`). grant는 PR-10 전까지 30일.
   - DCR IP당 시간당 20회 제한은 인스턴스 메모리 기준이다. 30일 미사용 클라이언트 정리는 PR-17(배포·한도)에서 예약 작업으로 넣는다.
+- **PR-09 (2026-12-10)**: signed handoff와 비밀 저장.
+  - 마이그레이션은 이미 머지된 `20261214000000` 대신 새 파일 `20261214010000_identity_connectors.sql`에 넣었다. handoff 커넥터는 `connect_url`·`handoff_alg`(ES256이면 JWKS URL) 없이 저장되지 않도록 CHECK를 더했다. 콘솔은 비밀 값 대신 `project_secret_status()`로 존재·생성 시각만 읽는다.
+  - interaction 쿠키는 `/interaction/<uid>` 경로로 묶여 있어 `/handoff/callback`에는 실리지 않는다. 그래서 콜백은 토큰을 믿지 않은 채 `ag_request`로 uid만 찾아 `/interaction/<uid>/handoff`로 다시 보내고, 거기서 쿠키 확인과 6항목 검증을 한다. 다른 브라우저(로그인 CSRF)는 쿠키가 없어 거절된다.
+  - 봉투 암호화는 행의 (project, kind, name, key_version)을 AAD로 묶어 다른 행으로 옮긴 암호문을 거절한다.
+  - 콘솔 → `apps/auth` 내부 API는 사용자의 Supabase access token으로 인증하고, `apps/auth`가 조직 멤버십을 직접 확인한다.
+  - ES256(JWKS URL) 경로는 단위 수준으로만 구현했고, HTTP 흐름 테스트는 HS256으로 했다(테스트 JWKS 서버가 공인 https 주소여야 해서). PR-16 데모 앱에서 ES256도 확인한다.
+  - `sub`에 `@`가 있을 때의 콘솔 경고는 최종 사용자 목록 화면(PR-15)에서 붙인다. 지금은 설정 화면에 안내 문구만 둔다.
