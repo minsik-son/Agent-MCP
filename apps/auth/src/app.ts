@@ -3,6 +3,7 @@ import type Provider from "oidc-provider";
 import { createSafeFetch } from "@agent-gate/core/net";
 import type { Config } from "./config.ts";
 import type { Envelope } from "./crypto/envelope.ts";
+import { OidcConnector } from "./identity/oidc.ts";
 import { interactionRoutes } from "./interactions.ts";
 import { internalRoutes } from "./internal.ts";
 import { createProvider } from "./provider.ts";
@@ -23,8 +24,14 @@ export type AppConfig = Pick<
 
 export function createApp(config: AppConfig, store: AuthStore, envelope: Envelope): { app: Express; provider: Provider } {
   const provider = createProvider(config, store);
-  // Business JWKS are fetched like any other outside URL (PR-03).
-  const fetcher = createSafeFetch({ allowHttp: false, allowPrivate: config.ALLOW_PRIVATE_FETCH });
+  // Business JWKS and identity providers are fetched like any other outside URL (PR-03).
+  // ALLOW_PRIVATE_FETCH (refused in production) also allows plain http for local test IdPs.
+  const fetcher = createSafeFetch({ allowHttp: config.ALLOW_PRIVATE_FETCH, allowPrivate: config.ALLOW_PRIVATE_FETCH });
+  const oidc = new OidcConnector({
+    fetcher,
+    redirectUri: `${config.AUTH_ISSUER}/oidc/callback`,
+    allowInsecure: config.ALLOW_PRIVATE_FETCH,
+  });
   const app = express();
   app.disable("x-powered-by");
   if (config.NODE_ENV === "production") app.set("trust proxy", 1);
@@ -41,7 +48,7 @@ export function createApp(config: AppConfig, store: AuthStore, envelope: Envelop
 
   app.post("/reg", perIpLimit(config.DCR_PER_IP_PER_HOUR, 60 * 60 * 1000));
 
-  app.use(internalRoutes(store, { envelope, allowHttp: config.NODE_ENV !== "production" }));
+  app.use(internalRoutes(store, { envelope, allowHttp: config.NODE_ENV !== "production", oidc }));
   app.use(
     interactionRoutes(provider, store, {
       devLoginStub: config.DEV_LOGIN_STUB,
@@ -49,6 +56,7 @@ export function createApp(config: AppConfig, store: AuthStore, envelope: Envelop
       issuer: config.AUTH_ISSUER,
       envelope,
       fetcher,
+      oidc,
     }),
   );
   app.use(provider.callback());

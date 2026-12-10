@@ -158,6 +158,27 @@ export async function saveSignIn(projectId: string, _prev: SignInState, formData
   return { saved: true };
 }
 
+/** Connects a hosted sign-in provider (OIDC). The client secret goes straight to apps/auth, which encrypts it. */
+export async function saveOidcSignIn(projectId: string, _prev: SignInState, formData: FormData): Promise<SignInState> {
+  await requireUser();
+  const secret = String(formData.get("oidc_client_secret") ?? "").trim();
+  const res = await callAuthInternal(`projects/${projectId}/identity-connector`, {
+    method: "PUT",
+    body: {
+      kind: "oidc",
+      oidc_issuer: String(formData.get("oidc_issuer") ?? "").trim(),
+      oidc_client_id: String(formData.get("oidc_client_id") ?? "").trim(),
+      ...(secret ? { oidc_client_secret: secret } : {}),
+    },
+  });
+  if (!res.ok) {
+    if (res.status === 400) return { error: String(res.data?.message ?? "Check the settings and try again.") };
+    return { error: "Could not save. Try again in a moment." };
+  }
+  revalidatePath(`/dashboard/projects/${projectId}`);
+  return { saved: true };
+}
+
 export type SecretState = { error?: string; secret?: string } | undefined;
 
 /** Creates a new handoff signing secret. The value is returned once and never shown again. */

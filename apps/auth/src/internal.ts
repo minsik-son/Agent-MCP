@@ -10,12 +10,16 @@ import { randomBytes } from "node:crypto";
 import express, { type NextFunction, type Request, type Response, type Router } from "express";
 import { z } from "zod";
 import type { Envelope } from "./crypto/envelope.ts";
+import { IdentityError } from "./identity/connector.ts";
+import type { OidcConnector } from "./identity/oidc.ts";
 import type { AuthStore } from "./store.ts";
 
 interface InternalOptions {
   envelope: Envelope;
   /** Plain http connect URLs only outside production. */
   allowHttp: boolean;
+  /** Checks an OIDC issuer's discovery document before it is saved. */
+  oidc: OidcConnector;
 }
 
 const uuid = z.uuid();
@@ -55,23 +59,69 @@ export function internalRoutes(store: AuthStore, opts: InternalOptions): Router 
       handoff_jwks_url: url(true).optional(),
     })
     .refine((b) => b.handoff_alg !== "ES256" || !!b.handoff_jwks_url, { message: "ES256 needs a JWKS URL.", path: ["handoff_jwks_url"] });
+  const oidcBody = z.object({
+    kind: z.literal("oidc"),
+    oidc_issuer: url(!opts.allowHttp),
+    oidc_client_id: z.string().trim().min(1).max(255),
+    // Write-only: never returned. Omit to keep the stored one.
+    oidc_client_secret: z.string().min(1).max(2000).optional(),
+  });
+  const connectorBody = z.union([handoffBody, oidcBody]);
 
   router.put("/internal/projects/:projectId/identity-connector", authorize, async (req, res) => {
-    const parsed = handoffBody.safeParse(req.body);
+    const parsed = connectorBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: "invalid_request", message: parsed.error.issues[0]?.message });
       return;
     }
     const b = parsed.data;
     const projectId = res.locals.projectId as string;
+    const userId = res.locals.userId as string;
+
+    if (b.kind === "signed_handoff") {
+      await store.saveConnector({
+        projectId,
+        kind: b.kind,
+        connectUrl: b.connect_url,
+        handoffAlg: b.handoff_alg,
+        handoffJwksUrl: b.handoff_alg === "ES256" ? b.handoff_jwks_url! : null,
+        oidcIssuer: null,
+        oidcClientId: null,
+      });
+      await store.recordAdminEvent(projectId, userId, "identity.updated", { kind: b.kind, alg: b.handoff_alg });
+      res.json({ ok: true });
+      return;
+    }
+
+    // OIDC: the issuer must publish a usable discovery document, and a client secret must exist.
+    // Kept exactly as typed: it must equal the provider's `issuer` (Auth0's ends with "/").
+    const issuer = b.oidc_issuer;
+    try {
+      await opts.oidc.discover(issuer);
+    } catch (e) {
+      const message = e instanceof IdentityError ? e.message : "Could not read the provider's OpenID configuration.";
+      res.status(400).json({ error: "invalid_issuer", message });
+      return;
+    }
+    if (!b.oidc_client_secret && !(await store.getSecret(projectId, "oidc_client_secret"))) {
+      res.status(400).json({ error: "invalid_request", message: "Enter the client secret from your provider." });
+      return;
+    }
+    if (b.oidc_client_secret) {
+      const sealed = opts.envelope.seal(b.oidc_client_secret, { projectId, kind: "oidc_client_secret", name: "" });
+      await store.putSecret(projectId, "oidc_client_secret", "", sealed, userId);
+      await store.recordAdminEvent(projectId, userId, "secret.created", { kind: "oidc_client_secret" });
+    }
     await store.saveConnector({
       projectId,
-      kind: b.kind,
-      connectUrl: b.connect_url,
-      handoffAlg: b.handoff_alg,
-      handoffJwksUrl: b.handoff_alg === "ES256" ? b.handoff_jwks_url! : null,
+      kind: "oidc",
+      connectUrl: null,
+      handoffAlg: null,
+      handoffJwksUrl: null,
+      oidcIssuer: issuer,
+      oidcClientId: b.oidc_client_id,
     });
-    await store.recordAdminEvent(projectId, res.locals.userId as string, "identity.updated", { kind: b.kind, alg: b.handoff_alg });
+    await store.recordAdminEvent(projectId, userId, "identity.updated", { kind: "oidc", issuer });
     res.json({ ok: true });
   });
 

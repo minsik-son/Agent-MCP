@@ -1,17 +1,124 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { createHandoffSecret, saveSignIn, type SecretState, type SignInState } from "./actions";
+import { createHandoffSecret, saveOidcSignIn, saveSignIn, type SecretState, type SignInState } from "./actions";
+
+type Connector = {
+  kind: "signed_handoff" | "oidc";
+  connect_url: string | null;
+  handoff_alg: "HS256" | "ES256" | null;
+  handoff_jwks_url: string | null;
+  oidc_issuer: string | null;
+  oidc_client_id: string | null;
+};
 
 export interface SignInSettingsProps {
   projectId: string;
   slug: string;
   authUrl: string;
-  connector: { connect_url: string | null; handoff_alg: "HS256" | "ES256" | null; handoff_jwks_url: string | null } | null;
+  connector: Connector | null;
   secretCreatedAt: string | null;
+  oidcSecretCreatedAt: string | null;
 }
 
-export function SignInSettings({ projectId, slug, authUrl, connector, secretCreatedAt }: SignInSettingsProps) {
+const inputClass = "mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-1.5 text-sm";
+
+export function SignInSettings(props: SignInSettingsProps) {
+  // New projects start on OIDC: most businesses already use a hosted sign-in provider.
+  const [method, setMethod] = useState<Connector["kind"]>(props.connector?.kind ?? "oidc");
+  return (
+    <div>
+      <fieldset className="mb-6 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+        <legend className="sr-only">Sign-in method</legend>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="method" checked={method === "oidc"} onChange={() => setMethod("oidc")} />
+          Sign-in provider (Auth0, Clerk, Google, Okta…)
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="method" checked={method === "signed_handoff"} onChange={() => setMethod("signed_handoff")} />
+          Your own login (signed handoff)
+        </label>
+      </fieldset>
+      {method === "oidc" ? <OidcSettings {...props} /> : <HandoffSettings {...props} />}
+    </div>
+  );
+}
+
+function OidcSettings({ projectId, authUrl, connector, oidcSecretCreatedAt }: SignInSettingsProps) {
+  const [state, save, saving] = useActionState<SignInState, FormData>(saveOidcSignIn.bind(null, projectId), undefined);
+  const callbackUrl = `${authUrl.replace(/\/$/, "")}/oidc/callback`;
+  const current = connector?.kind === "oidc" ? connector : null;
+  const hasSecret = !!oidcSecretCreatedAt && !!current;
+
+  return (
+    <div className="grid gap-8 lg:grid-cols-2">
+      <form action={save} className="space-y-4">
+        <label className="block text-sm">
+          <span className="text-stone-600">Issuer URL</span>
+          <input
+            name="oidc_issuer"
+            type="url"
+            required
+            defaultValue={current?.oidc_issuer ?? ""}
+            placeholder="https://your-tenant.us.auth0.com/"
+            className={inputClass}
+          />
+          <span className="mt-1 block text-xs text-stone-500">
+            Copy it exactly, including any trailing slash. Agent Gate reads <code>/.well-known/openid-configuration</code> from it.
+          </span>
+        </label>
+        <label className="block text-sm">
+          <span className="text-stone-600">Client ID</span>
+          <input name="oidc_client_id" required defaultValue={current?.oidc_client_id ?? ""} className={inputClass} />
+        </label>
+        <label className="block text-sm">
+          <span className="text-stone-600">Client secret</span>
+          <input
+            name="oidc_client_secret"
+            type="password"
+            autoComplete="off"
+            required={!hasSecret}
+            placeholder={hasSecret ? "Saved. Leave blank to keep it." : ""}
+            className={inputClass}
+          />
+          {hasSecret && (
+            <span className="mt-1 block text-xs text-stone-500">
+              Saved {new Date(oidcSecretCreatedAt!).toLocaleString("en-CA")}. It is stored encrypted and never shown again.
+            </span>
+          )}
+        </label>
+        <div className="flex items-center gap-3">
+          <button type="submit" disabled={saving} className="rounded-md bg-stone-900 px-3 py-1.5 text-sm text-white disabled:opacity-60">
+            Save
+          </button>
+          {state?.saved && <span className="text-sm text-green-700">Saved</span>}
+          {state?.error && <span className="text-sm text-red-600">{state.error}</span>}
+        </div>
+      </form>
+
+      <div className="text-sm text-stone-700">
+        <h3 className="font-medium">Set up your provider</h3>
+        <ol className="mt-2 list-decimal space-y-1 pl-5">
+          <li>Create a regular web application (OIDC, authorization code flow).</li>
+          <li>
+            Add this allowed callback (redirect) URL: <code className="break-all">{callbackUrl}</code>
+          </li>
+          <li>Paste the issuer URL, client ID and client secret here.</li>
+        </ol>
+        <p className="mt-3 text-stone-600">
+          Agent Gate asks only for <code>openid</code> and keeps the provider&apos;s user ID (<code>sub</code>) to recognize the
+          user next time. It never sees their password, email or profile.
+        </p>
+        <p className="mt-3 rounded-md bg-amber-50 p-2 text-amber-900">
+          Changing the issuer later gives every user a new identity, so they will have to connect again.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function HandoffSettings({ projectId, slug, authUrl, connector: rawConnector, secretCreatedAt }: SignInSettingsProps) {
+  const connector = rawConnector?.kind === "signed_handoff" ? rawConnector : null;
   const [alg, setAlg] = useState(connector?.handoff_alg ?? "HS256");
   const [saveState, save, saving] = useActionState<SignInState, FormData>(saveSignIn.bind(null, projectId), undefined);
   const [secretState, createSecret, creating] = useActionState<SecretState>(createHandoffSecret.bind(null, projectId), undefined);

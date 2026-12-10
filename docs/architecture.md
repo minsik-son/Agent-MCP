@@ -66,7 +66,7 @@ ADR-1\~8은 질문 1\~8에 대응하고, ADR-9\~15는 그 밖에 지금 정해�
 
 ### ADR-1. 최종 사용자 신원: 사업자 로그인 위임
 
-- **결정**: 인가 서버가 로그인 단계를 사업자에게 넘긴다. `IdentityConnector` 인터페이스 하나에 커넥터 두 개를 둔다. MVP는 `signed_handoff`, MVP 직후 `oidc`(PR-19).
+- **결정**: 인가 서버가 로그인 단계를 사업자에게 넘긴다. `IdentityConnector` 인터페이스 하나에 커넥터 두 개를 둔다. MVP는 `signed_handoff`, MVP 직후 `oidc`(PR-19).  (결정 기록 Q1에 따라 `oidc`도 MVP에 들어갔다.)
 - **검토한 대안**: (a) OIDC federation만, (b) 사업자 서명 JWT, (c) Agent Gate가 최종 사용자 계정 보유, (d) SDK·위젯.
 - **이유**: 직원 5\~50명 SaaS의 상당수는 OIDC IdP가 없다(세션 쿠키 기반 자체 로그인, Firebase Auth 등). handoff는 로그인된 페이지 하나와 JWT 서명 20줄이면 되고 모든 스택에서 동작한다. Auth0·Clerk·Cognito 같은 호스팅 IdP를 쓰는 사업자는 `oidc` 커넥터로 코드 없이 붙는다. (c)는 「Agent Gate 계정 X가 사업자 고객 Y」임을 증명하는 연결 단계가 결국 (a)나 (b)를 다시 요구하고, 비밀번호와 연락처를 우리가 보관하게 된다. (d)는 handoff를 포장한 것이므로 서버용 헬퍼 패키지로 나중에 낸다.
 - **결과·트레이드오프**: 사업자가 코드를 조금 써야 한다(handoff). 대신 Agent Gate에는 `external_subject` 문자열 하나만 남는다.
@@ -1169,3 +1169,11 @@ PR #2는 그대로 머지하지 않는다. 아래 4건을 같은 브랜치에 �
   - 콘솔 → `apps/auth` 내부 API는 사용자의 Supabase access token으로 인증하고, `apps/auth`가 조직 멤버십을 직접 확인한다.
   - ES256(JWKS URL) 경로는 단위 수준으로만 구현했고, HTTP 흐름 테스트는 HS256으로 했다(테스트 JWKS 서버가 공인 https 주소여야 해서). PR-16 데모 앱에서 ES256도 확인한다.
   - `sub`에 `@`가 있을 때의 콘솔 경고는 최종 사용자 목록 화면(PR-15)에서 붙인다. 지금은 설정 화면에 안내 문구만 둔다.
+- **PR-19 (2026-12-10)**: OIDC federation 커넥터(`apps/auth/src/identity/oidc.ts`, `openid-client` 6.9.1 고정).
+  - 테스트용 IdP는 로컬 Keycloak 대신 **두 번째 `oidc-provider` 인스턴스**를 썼다(개발 환경에 Docker가 없음). 실제 IdP 대상 확인(Auth0 또는 Clerk 개발 테넌트)은 PR-16 데모 앱에서 한다.
+  - 콜백 주소는 모든 프로젝트가 같은 `<issuer>/oidc/callback` 하나다. handoff와 같은 방식으로, 콜백은 `state`로 interaction uid만 찾아 `/interaction/<uid>/oidc`로 다시 보내고 거기서 쿠키를 확인한다. `state` 기록에는 uid, project, PKCE verifier, nonce, 설정 해시가 들어 있고 1회용(10분)이다.
+  - 검사: `state`(서버 기록과 쿠키의 uid), `nonce`(ID 토큰), `iss`(RFC 9207 응답 파라미터와 ID 토큰), `aud`, 서명. 실패 테스트는 state(모르는 값, 같은 브라우저의 다른 로그인, 다른 브라우저), nonce, iss, 재사용, IdP 거절. ID 토큰 자체의 `iss` 불일치는 `openid-client`가 검사하며 별도 HTTP 테스트는 없다.
+  - scope는 `openid`만 요청한다. ID 토큰 `sub`가 `external_subject`가 되므로 issuer를 바꾸면 모든 사용자가 새 신원이 된다(콘솔에 경고).
+  - 토큰 엔드포인트 인증은 IdP가 지원하면 `client_secret_basic`, 아니면 `client_secret_post`. `private_key_jwt`와 비밀 없는 공개 클라이언트는 아직 지원하지 않는다. client secret은 `project_secrets`(`oidc_client_secret`)에 암호화해 두고 콘솔에 다시 보여 주지 않는다.
+  - issuer는 저장할 때 discovery 문서를 읽어 확인하고(safeFetch), 메타데이터는 10분 캐시한다. `ALLOW_PRIVATE_FETCH`(운영에서 거부)는 이제 로컬 테스트 IdP용으로 http도 허용한다.
+  - 마이그레이션 `20261215000000_oidc_connector.sql`: oidc 커넥터는 `oidc_issuer`·`oidc_client_id` 없이 저장되지 않는다.

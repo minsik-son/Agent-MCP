@@ -33,7 +33,7 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
       .maybeSingle(),
     supabase
       .from("project_identity_connectors")
-      .select("connect_url, handoff_alg, handoff_jwks_url")
+      .select("kind, connect_url, handoff_alg, handoff_jwks_url, oidc_issuer, oidc_client_id")
       .eq("project_id", id)
       .maybeSingle(),
     supabase.rpc("project_secret_status", { p_project_id: id }),
@@ -43,8 +43,9 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
   const tools = (toolData ?? []) as ToolRow[];
   const spec = specData as ApiSpecRow | null;
   const connector = connectorData as SignInSettingsProps["connector"];
-  const secretCreatedAt =
-    ((secretData ?? []) as { kind: string; created_at: string }[]).find((s) => s.kind === "handoff_hs256")?.created_at ?? null;
+  const secrets = (secretData ?? []) as { kind: string; created_at: string }[];
+  const secretCreatedAt = secrets.find((s) => s.kind === "handoff_hs256")?.created_at ?? null;
+  const oidcSecretCreatedAt = secrets.find((s) => s.kind === "oidc_client_secret")?.created_at ?? null;
 
   const mcpUrl = `${gatewayUrl.replace(/\/$/, "")}/mcp/${project.slug}`;
   const region = DATA_REGIONS.find((r) => r.value === project.data_region)?.label ?? project.data_region;
@@ -98,8 +99,8 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
       <section className="mt-8 rounded-xl border border-stone-200 bg-white p-6">
         <h2 className="text-lg font-medium">End-user sign-in</h2>
         <p className="mt-1 text-sm text-stone-600">
-          When someone connects an AI assistant, Agent Gate sends them to your app to sign in. Your app tells Agent Gate who
-          they are with a short signed token. Agent Gate never sees their password.
+          When someone connects an AI assistant, Agent Gate sends them to sign in the way they already do with you: through
+          your sign-in provider, or through your own app with a short signed token. Agent Gate never sees their password.
         </p>
         <div className="mt-4">
           <SignInSettings
@@ -108,6 +109,7 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
             authUrl={authUrl}
             connector={connector}
             secretCreatedAt={secretCreatedAt}
+            oidcSecretCreatedAt={oidcSecretCreatedAt}
           />
         </div>
       </section>
