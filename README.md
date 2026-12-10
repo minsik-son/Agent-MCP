@@ -1,1 +1,75 @@
-# Agent-MCP
+# Agent Gate (Agent-MCP)
+
+기존 웹서비스의 API를 AI 에이전트용 **원격 MCP 서버**로 열어 주고, 최종 사용자가 **동의·철회**하며, 응답의 **개인정보를 마스킹**하고, 모든 호출을 **감사 로그**로 남기는 플랫폼입니다. 1차 시장은 캐나다 → 미국입니다.
+
+## 구성
+
+```
+apps/
+  web/        Next.js 16 (App Router) 사업자 콘솔 · 이후 OAuth 동의 화면
+  gateway/    원격 MCP 게이트웨이 (Express 5 + MCP TypeScript SDK, Streamable HTTP)
+packages/
+  core/       공용 타입, PII 마스킹 (웹·게이트웨이 공용)
+supabase/
+  migrations/ Postgres 스키마 + RLS
+```
+
+요청 흐름: 에이전트 → `gateway /mcp/<project-slug>` → (3주차) OAuth 토큰·동의 범위 확인 → (2주차) OpenAPI 정의대로 사업자 API 호출 → PII 마스킹 → 감사 로그 기록 → 응답.
+
+## 로컬 실행
+
+필요: Node 22+, pnpm 10, Docker(Supabase 로컬 스택용)
+
+```bash
+pnpm install
+
+# 1) Supabase 로컬 스택 + 마이그레이션 적용
+npx supabase start          # 출력되는 API URL / publishable key / service_role key 를 메모
+npx supabase db reset       # supabase/migrations 적용
+
+# 2) 환경 변수
+cp apps/web/.env.example apps/web/.env.local          # URL, publishable key
+cp apps/gateway/.env.example apps/gateway/.env        # URL, service_role key (서버 전용)
+
+# 3) 실행 (각각 다른 터미널)
+pnpm dev:web        # http://localhost:3000
+pnpm dev:gateway    # http://localhost:8787  (Supabase 미설정 시 demo 프로젝트만 제공)
+```
+
+게이트웨이 확인:
+
+```bash
+curl http://localhost:8787/healthz
+npx @modelcontextprotocol/inspector   # Streamable HTTP, URL: http://localhost:8787/mcp/demo
+```
+
+## 스크립트
+
+| 명령 | 설명 |
+| --- | --- |
+| `pnpm typecheck` | 전체 타입 검사 |
+| `pnpm lint` | 웹 ESLint |
+| `pnpm test` | core·gateway 테스트 (Vitest) |
+| `pnpm build` | 전체 빌드 |
+
+## 데이터 모델
+
+| 테이블 | 용도 | 쓰기 주체 |
+| --- | --- | --- |
+| `profiles` | 사업자 계정 프로필 (가입 시 자동 생성) | 본인 |
+| `projects` | 에이전트에 여는 API 하나 = 프로젝트 하나, 데이터 저장 지역(ca/us/kr) | 소유자 |
+| `api_specs` | 업로드된 OpenAPI 원문 | 소유자 |
+| `tools` | OpenAPI 작업 하나 = MCP 툴 하나, on/off·민감도·호출 한도 | 소유자 |
+| `oauth_clients` | 연결된 에이전트 클라이언트 | 서비스 롤 |
+| `end_users` | 사업자의 최종 사용자 (외부 식별자만 저장) | 서비스 롤 |
+| `consents` | 사용자 × 에이전트별 허용 툴, 만료, 철회 | 서비스 롤 |
+| `audit_logs` | 툴 호출 기록, 마스킹 건수(값은 저장 안 함) | 서비스 롤 |
+
+모든 테이블에 RLS가 켜져 있고, 사업자는 자기 프로젝트의 행만 봅니다.
+
+## MVP 로드맵
+
+- [x] **1주차**: 프로젝트 골격, 인증, 사업자 콘솔 기본 화면, DB 스키마
+- [ ] 2주차: OpenAPI 파서 → MCP 툴 변환, 원격 MCP 엔드포인트에 생성된 툴 연결
+- [ ] 3주차: OAuth 2.1 동의 화면, 토큰 발급·철회, PII 마스킹 미들웨어 연결
+- [ ] 4주차: 감사 로그 화면, 데모 서비스 연결, Claude에서 실제 호출 테스트, 랜딩 페이지
