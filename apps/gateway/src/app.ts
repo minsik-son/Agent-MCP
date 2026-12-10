@@ -4,6 +4,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { Config } from "./config.ts";
 import { buildMcpServer, GATEWAY_VERSION } from "./mcp.ts";
 import type { GatewayStore } from "./store.ts";
+import { createSafeFetch } from "@agent-gate/core/net";
 import type { UpstreamOptions } from "./upstream.ts";
 
 const jsonRpcError = (res: Response, status: number, code: number, message: string) =>
@@ -11,12 +12,16 @@ const jsonRpcError = (res: Response, status: number, code: number, message: stri
 
 export type AppConfig = Pick<
   Config,
-  "HOST" | "ALLOWED_HOSTS" | "ALLOW_PRIVATE_UPSTREAMS" | "UPSTREAM_TIMEOUT_MS" | "UPSTREAM_MAX_RESPONSE_BYTES"
+  "NODE_ENV" | "HOST" | "ALLOWED_HOSTS" | "ALLOW_PRIVATE_UPSTREAMS" | "UPSTREAM_TIMEOUT_MS" | "UPSTREAM_MAX_RESPONSE_BYTES"
 >;
 
 export function createApp(config: AppConfig, store: GatewayStore): Express {
   const upstream: UpstreamOptions = {
-    allowPrivateHosts: config.ALLOW_PRIVATE_UPSTREAMS,
+    fetcher: createSafeFetch({
+      // B-09: plain http only outside production.
+      allowHttp: config.NODE_ENV !== "production",
+      allowPrivate: config.ALLOW_PRIVATE_UPSTREAMS,
+    }),
     timeoutMs: config.UPSTREAM_TIMEOUT_MS,
     maxResponseBytes: config.UPSTREAM_MAX_RESPONSE_BYTES,
   };
