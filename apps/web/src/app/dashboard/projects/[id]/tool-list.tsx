@@ -1,3 +1,4 @@
+import { toAgentTool } from "@agent-gate/core";
 import type { ToolRow } from "@/lib/database.types";
 import { enableReadTools, setToolEnabled } from "./actions";
 
@@ -51,6 +52,7 @@ export function ToolList({ projectId, tools }: { projectId: string; tools: ToolR
                 )}
               </div>
               {t.description && <p className="mt-1 line-clamp-2 text-sm text-stone-600">{t.description}</p>}
+              <AgentPreview tool={t} />
             </div>
             <form action={setToolEnabled.bind(null, projectId, t.id, !t.enabled)}>
               <button
@@ -68,5 +70,33 @@ export function ToolList({ projectId, tools }: { projectId: string; tools: ToolR
         ))}
       </ul>
     </div>
+  );
+}
+
+/** Shows the tool exactly as agents receive it in tools/list (ADR-8). */
+function AgentPreview({ tool }: { tool: ToolRow }) {
+  const view = toAgentTool({ ...tool, inputSchema: tool.input_schema ?? { type: "object" } });
+  return (
+    <details className="mt-2 text-sm">
+      <summary className="cursor-pointer text-stone-500 hover:text-stone-800">What agents see</summary>
+      <div className="mt-2 space-y-2 rounded-md bg-stone-50 p-3">
+        <p>
+          <span className="text-xs uppercase tracking-wide text-stone-500">Name</span>
+          <br />
+          <span className="font-mono">{view.name}</span>
+        </p>
+        <p>
+          <span className="text-xs uppercase tracking-wide text-stone-500">Description</span>
+          <br />
+          <span className="whitespace-pre-wrap">{view.description}</span>
+        </p>
+        <div>
+          <span className="text-xs uppercase tracking-wide text-stone-500">Input schema</span>
+          <pre className="mt-1 max-h-64 overflow-auto rounded bg-white p-2 font-mono text-xs">
+            {JSON.stringify(view.inputSchema, null, 2)}
+          </pre>
+        </div>
+      </div>
+    </details>
   );
 }

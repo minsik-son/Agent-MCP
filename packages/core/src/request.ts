@@ -4,13 +4,17 @@
  */
 import { isForbiddenHeader } from "./headers.ts";
 import type { OperationBinding } from "./openapi.ts";
+import { ToolInputError } from "./errors.ts";
+import { validateToolArguments } from "./validate.ts";
 
-export class ToolInputError extends Error {}
+export { ToolInputError };
 
 export interface ToolRequestTarget {
   method: string;
   path: string;
   binding: OperationBinding;
+  /** The tool's input schema; arguments are validated against it first (B-13). */
+  inputSchema: Record<string, unknown>;
 }
 
 export interface UpstreamRequest {
@@ -32,6 +36,7 @@ export function buildUpstreamRequest(
   target: ToolRequestTarget,
   args: Record<string, unknown> = {},
 ): UpstreamRequest {
+  validateToolArguments(target.inputSchema, args);
   let path = target.path;
   const query = new URLSearchParams();
   const headers: Record<string, string> = { accept: "application/json" };
