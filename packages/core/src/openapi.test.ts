@@ -42,6 +42,16 @@ describe("generateTools", () => {
     ]);
   });
 
+  it("gives each tool a stable operation key (B-07)", () => {
+    expect(tools.map((t) => t.operationKey)).toEqual([
+      "op:listOrders",
+      "op:createOrder",
+      "GET /orders/{orderId}",
+      "op:cancel order!",
+      "op:listCategories",
+    ]);
+  });
+
   it("marks GET as read and everything else as write", () => {
     expect(byName.listOrders?.access).toBe("read");
     expect(byName.createOrder?.access).toBe("write");
@@ -86,6 +96,21 @@ describe("generateTools", () => {
   it("skips cookie parameters with a warning", () => {
     expect(Object.keys((byName.cancel_order!.inputSchema.properties as object))).toEqual(["orderId", "X-Reason"]);
     expect(warnings.some((w) => w.includes('cookie parameter "session"'))).toBe(true);
+  });
+});
+
+describe("operation keys", () => {
+  it("keeps the key when only the path changes, and falls back on duplicate operationIds", () => {
+    const v1 = generateTools({ openapi: "3.0.3", paths: { "/a/{id}": { get: { operationId: "getA" } } } });
+    const v2 = generateTools({ openapi: "3.0.3", paths: { "/admin/a/{id}": { get: { operationId: "getA" } } } });
+    expect(v1.tools[0]!.operationKey).toBe(v2.tools[0]!.operationKey);
+
+    const dup = generateTools({
+      openapi: "3.0.3",
+      paths: { "/a": { get: { operationId: "same" } }, "/b": { get: { operationId: "same" } } },
+    });
+    expect(dup.tools.map((t) => t.operationKey)).toEqual(["op:same", "GET /b"]);
+    expect(dup.warnings.some((w) => w.includes("used more than once"))).toBe(true);
   });
 });
 
