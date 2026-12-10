@@ -1,0 +1,165 @@
+/**
+ * The OAuth 2.1 authorization server engine (ADR-3): oidc-provider with one
+ * issuer per region. Projects are told apart by the RFC 8707 `resource`
+ * parameter, which must be the project's MCP URL exactly.
+ */
+import { generateKeyPairSync, randomUUID } from "node:crypto";
+import Provider, { errors, type Configuration, type JWK, type KoaContextWithOIDC } from "oidc-provider";
+import { createSafeFetch } from "@agent-gate/core/net";
+import { createAdapterClass } from "./adapter.ts";
+import type { Config } from "./config.ts";
+import type { AuthStore } from "./store.ts";
+
+export const SCOPES = ["tools.read", "tools.write"] as const;
+export const ACCESS_TOKEN_TTL = 15 * 60;
+/** Until consents exist (PR-10) a grant lasts 30 days; then it ends with the consent. */
+export const GRANT_TTL = 30 * 24 * 60 * 60;
+
+export type ProviderConfig = Pick<
+  Config,
+  "NODE_ENV" | "AUTH_ISSUER" | "GATEWAY_PUBLIC_URL" | "AUTH_JWKS" | "AUTH_COOKIE_KEYS" | "ALLOW_PRIVATE_FETCH"
+>;
+
+/** Development keys only; production must pass AUTH_JWKS (enforced by config). */
+function ephemeralJwks(): { keys: JWK[] } {
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  return { keys: [{ ...(privateKey.export({ format: "jwk" }) as JWK), kid: randomUUID(), alg: "ES256", use: "sig" }] };
+}
+
+/** `${GATEWAY_PUBLIC_URL}/mcp/<slug>` → slug, or null when the URL is anything else. */
+export function slugFromResource(resource: string, gatewayPublicUrl: string): string | null {
+  const prefix = `${gatewayPublicUrl.replace(/\/$/, "")}/mcp/`;
+  if (!resource.startsWith(prefix)) return null;
+  const slug = resource.slice(prefix.length);
+  return /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])?$/.test(slug) ? slug : null;
+}
+
+export function createProvider(config: ProviderConfig, store: AuthStore): Provider {
+  const cookieKeys = config.AUTH_COOKIE_KEYS ?? ["dev-only-cookie-key-change-me"];
+  const jwks = config.AUTH_JWKS ? (JSON.parse(config.AUTH_JWKS) as { keys: JWK[] }) : ephemeralJwks();
+  const issuerHost = new URL(config.AUTH_ISSUER).host;
+  const gatewayHost = new URL(config.GATEWAY_PUBLIC_URL).host;
+
+  // ADR-3: CIMD documents are fetched with the SSRF-safe fetch from PR-03.
+  const safe = createSafeFetch({ allowHttp: false, allowPrivate: config.ALLOW_PRIVATE_FETCH });
+
+  const configuration: Configuration = {
+    adapter: createAdapterClass(store.payloads, cookieKeys[0]!),
+    jwks,
+    cookies: { keys: cookieKeys },
+    // tools.* are resource-server scopes (from getResourceServerInfo), not OpenID scopes.
+    scopes: ["openid"],
+    discovery: { scopes_supported: [...SCOPES] },
+    responseTypes: ["code"],
+    clientDefaults: {
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+      id_token_signed_response_alg: "ES256", // our only signing key type
+    },
+    pkce: { required: () => true }, // S256 is the only method oidc-provider 9 accepts.
+    features: {
+      devInteractions: { enabled: false },
+      userinfo: { enabled: false },
+      revocation: { enabled: true },
+      registration: { enabled: true, initialAccessToken: false },
+      clientIdMetadataDocument: {
+        enabled: true,
+        ack: "draft-03",
+        // Never treat our own hosts as client identities.
+        allowFetch: (_ctx, clientId) => {
+          const host = new URL(clientId).host;
+          return host !== issuerHost && host !== gatewayHost;
+        },
+      },
+      resourceIndicators: {
+        enabled: true,
+        // No resource, no project: refuse instead of issuing an unscoped token.
+        defaultResource: (_ctx, _client, oneOf) => {
+          if (oneOf?.length) return oneOf;
+          throw new errors.InvalidTarget("the resource parameter is required");
+        },
+        useGrantedResource: () => true,
+        getResourceServerInfo: async (_ctx, resource) => {
+          const slug = slugFromResource(resource, config.GATEWAY_PUBLIC_URL);
+          const project = slug ? await store.findProject(slug) : null;
+          if (!project) throw new errors.InvalidTarget("unknown resource");
+          return {
+            scope: SCOPES.join(" "),
+            audience: resource, // the MCP URL exactly; the gateway checks it in PR-11
+            accessTokenTTL: ACCESS_TOKEN_TTL,
+            accessTokenFormat: "jwt",
+            jwt: { sign: { alg: "ES256" } },
+          };
+        },
+      },
+    },
+    ttl: {
+      AccessToken: ACCESS_TOKEN_TTL,
+      AuthorizationCode: 60,
+      Interaction: 10 * 60,
+      Session: 24 * 60 * 60,
+      Grant: GRANT_TTL,
+      // TODO(PR-10): end at the consent's expiry instead.
+      RefreshToken: (ctx: KoaContextWithOIDC) => {
+        const grant = ctx.oidc.entities.Grant;
+        const left = grant?.exp ? grant.exp - Math.floor(Date.now() / 1000) : GRANT_TTL;
+        return Math.max(60, left);
+      },
+    },
+    // Issue a refresh token whenever the client registered the grant type (ADR-3).
+    issueRefreshToken: (_ctx, client) => client.grantTypeAllowed("refresh_token"),
+    rotateRefreshToken: true,
+    // Tokens outlive the browser session at the authorization server; they end with the grant.
+    expiresWithSession: () => false,
+    // TODO(PR-09): accounts come from the project's identity connector; sub becomes end_users.id.
+    findAccount: (_ctx, sub) => ({ accountId: sub, claims: () => ({ sub }) }),
+    // TODO(PR-10): add consent_id.
+    extraTokenClaims: () => undefined,
+    interactions: { url: (_ctx, interaction) => `/interaction/${interaction.uid}` },
+    fetch: (url, options) => {
+      // CIMD fetches are plain GETs; drop oidc-provider's own dispatcher and use ours.
+      const init = options as { method?: string; headers?: Record<string, string> | Headers };
+      return safe.fetch(String(url), {
+        method: init.method ?? "GET",
+        headers: init.headers instanceof Headers ? Object.fromEntries(init.headers) : init.headers,
+        signal: AbortSignal.timeout(5_000),
+      }) as unknown as Promise<Response>;
+    },
+    renderError: (ctx, out) => {
+      ctx.type = "html";
+      ctx.body = errorPage(String(out.error ?? "server_error"), String(out.error_description ?? ""));
+    },
+  };
+
+  const provider = new Provider(config.AUTH_ISSUER, configuration);
+  if (config.NODE_ENV === "production") provider.proxy = true;
+
+  provider.on("registration_create.success", (_ctx, client) => {
+    store
+      .recordClient({ clientId: client.clientId, kind: "dcr", clientName: client.clientName ?? null, redirectUris: [...(client.redirectUris ?? [])] })
+      .catch((e: unknown) => console.error("[auth] could not record client", e));
+  });
+  provider.on("grant.success", (ctx: KoaContextWithOIDC) => {
+    const client = ctx.oidc.client;
+    if (!client || !client.clientId.startsWith("https://")) return;
+    store
+      .recordClient({ clientId: client.clientId, kind: "cimd", clientName: client.clientName ?? null, redirectUris: [...(client.redirectUris ?? [])] })
+      .catch((e: unknown) => console.error("[auth] could not record client", e));
+  });
+
+  return provider;
+}
+
+const escapeHtml = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+export function page(title: string, body: string): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · Agent Gate</title><style>body{font-family:system-ui,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem;color:#1c1917}button{padding:.5rem 1rem;border-radius:.375rem;border:1px solid #a8a29e;background:#fff;cursor:pointer}button.primary{background:#1c1917;color:#fff;border-color:#1c1917}.muted{color:#57534e;font-size:.875rem}</style></head><body>${body}</body></html>`;
+}
+
+function errorPage(error: string, description: string): string {
+  return page("Something went wrong", `<h1>Something went wrong</h1><p>${escapeHtml(description || error)}</p><p class="muted">Error code: ${escapeHtml(error)}</p>`);
+}
+
+export { escapeHtml };

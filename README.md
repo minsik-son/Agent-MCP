@@ -7,7 +7,8 @@
 ```
 apps/
   web/        Next.js 16 (App Router) 사업자 콘솔 · 이후 OAuth 동의 화면
-  gateway/    원격 MCP 게이트웨이 (Express 5 + MCP TypeScript SDK, Streamable HTTP)
+  gateway/    원격 MCP 게이트웨이 (Express 5 + MCP TypeScript SDK v2, 2026-07-28 + 2025 호환)
+  auth/       OAuth 2.1 인가 서버 (oidc-provider 9, Express 5): 에이전트 등록(CIMD·DCR), 최종 사용자 로그인·동의
 packages/
   core/       공용 타입, PII 마스킹 (웹·게이트웨이 공용)
 supabase/
@@ -38,10 +39,12 @@ npx supabase db reset       # supabase/migrations 적용
 # 2) 환경 변수
 cp apps/web/.env.example apps/web/.env.local          # URL, publishable key
 cp apps/gateway/.env.example apps/gateway/.env        # URL, service_role key (서버 전용)
+cp apps/auth/.env.example apps/auth/.env              # 인가 서버 (개발용 로그인 스텁 켜짐)
 
 # 3) 실행 (각각 다른 터미널)
 pnpm dev:web        # http://localhost:3000
 pnpm dev:gateway    # http://localhost:8787  (Supabase 미설정 시 demo 프로젝트만 제공)
+pnpm dev:auth       # http://localhost:8788  (/.well-known/oauth-authorization-server)
 ```
 
 게이트웨이 확인:
@@ -57,7 +60,7 @@ npx @modelcontextprotocol/inspector   # Streamable HTTP, URL: http://localhost:8
 | --- | --- |
 | `pnpm typecheck` | 전체 타입 검사 |
 | `pnpm lint` | 웹 ESLint |
-| `pnpm test` | core·gateway 테스트 (Vitest) |
+| `pnpm test` | core·gateway·auth 테스트 (Vitest) |
 | `pnpm build` | 전체 빌드 |
 
 ## 데이터 모델
@@ -69,10 +72,12 @@ npx @modelcontextprotocol/inspector   # Streamable HTTP, URL: http://localhost:8
 | `projects` | 에이전트에 여는 API 하나 = 프로젝트 하나. 조직 소유(`org_id`), 지역은 현재 `ca`만, slug 불변·재사용 금지, 소프트 삭제 | 조직 멤버 |
 | `api_specs` | 업로드된 OpenAPI 원문 | 소유자 |
 | `tools` | OpenAPI 작업 하나 = MCP 툴 하나, on/off·민감도·호출 한도, 인자→HTTP 매핑(`binding`) | 소유자 |
-| `oauth_clients` | 연결된 에이전트 클라이언트 | 서비스 롤 |
+| `tool_revisions` | 툴 정의가 바뀐 기록(스펙 업로드 시 `apply_spec`이 기록) | `apply_spec` |
+| `oauth_clients` | 연결된 에이전트 클라이언트(전역, CIMD URL 또는 DCR) | 서비스 롤(`apps/auth`) |
+| `oidc_payloads` | 인가 서버 저장소. 코드·토큰·세션 id는 SHA-256 해시로만 저장 | 서비스 롤(`apps/auth`) |
 | `end_users` | 사업자의 최종 사용자 (외부 식별자만 저장) | 서비스 롤 |
-| `consents` | 사용자 × 에이전트별 허용 툴, 만료, 철회 | 서비스 롤 |
-| `audit_logs` | 툴 호출 기록, 마스킹 건수(값은 저장 안 함) | 서비스 롤 |
+| `consents` | (PR-10에서 다시 만듦) 사용자 × 에이전트별 허용 툴, 만료, 철회 | 서비스 롤 |
+| `audit_logs` | (PR-14에서 다시 만듦) 툴 호출 기록, 마스킹 건수(값은 저장 안 함) | 서비스 롤 |
 
 모든 테이블에 RLS가 켜져 있고, 사업자는 자기 조직 프로젝트의 행만 봅니다. 콘솔 변경 이력은 `admin_events`에 남깁니다.
 
