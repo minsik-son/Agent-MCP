@@ -1,24 +1,38 @@
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-  type CallToolResult,
-  type Tool,
-} from "@modelcontextprotocol/sdk/types.js";
+import { Server, type CallToolResult, type Tool } from "@modelcontextprotocol/server";
 import { buildUpstreamRequest, ToolInputError } from "@agent-gate/core";
 import type { GatewayProject, GatewayToolRow } from "./store.ts";
 import { callUpstream, UpstreamError, type UpstreamOptions } from "./upstream.ts";
 
-export const GATEWAY_VERSION = "0.2.0";
+export const GATEWAY_VERSION = "0.3.0";
 
 const STATUS_TOOL = "gateway_status";
 
+/**
+ * ADR-9: tool lists are per end user (consent decides what they may see), so
+ * they may only be cached by the requesting client, and only briefly.
+ */
+export const TOOLS_LIST_CACHE = { ttlMs: 30_000, cacheScope: "private" } as const;
+
 const errorResult = (text: string): CallToolResult => ({ isError: true, content: [{ type: "text", text }] });
+
+function toMcpTool(t: GatewayToolRow): Tool {
+  return {
+    name: t.name,
+    description: t.description ?? `${t.method} ${t.path}`,
+    inputSchema: { ...t.inputSchema, type: "object" },
+    annotations: {
+      readOnlyHint: t.access === "read",
+      destructiveHint: t.method === "DELETE",
+      openWorldHint: true,
+    },
+  };
+}
 
 /**
  * Builds the MCP server for one project from the tools the business enabled.
- * Until at least one tool is enabled, a built-in `gateway_status` tool lets
- * people check that the connection works.
+ * A fresh instance serves each request (stateless), for both the 2026-07-28
+ * protocol and 2025-era clients. Until at least one tool is enabled, a
+ * built-in `gateway_status` tool lets people check that the connection works.
  */
 export function buildMcpServer(
   project: GatewayProject,
@@ -27,14 +41,16 @@ export function buildMcpServer(
 ): Server {
   const server = new Server(
     { name: `agent-gate:${project.slug}`, version: GATEWAY_VERSION },
-    { capabilities: { tools: {} } },
+    {
+      capabilities: { tools: {} },
+      cacheHints: { "tools/list": TOOLS_LIST_CACHE },
+    },
   );
   const byName = new Map(tools.map((t) => [t.name, t]));
-
-  server.setRequestHandler(ListToolsRequestSchema, async () => {
-    if (tools.length === 0) {
-      return {
-        tools: [
+  // Sorted so that every instance returns the same list (stable for caching).
+  const listed: Tool[] =
+    tools.length === 0
+      ? [
           {
             name: STATUS_TOOL,
             title: "Gateway status",
@@ -42,26 +58,12 @@ export function buildMcpServer(
             inputSchema: { type: "object", properties: {} },
             annotations: { readOnlyHint: true },
           },
-        ],
-      };
-    }
-    return {
-      tools: tools.map(
-        (t): Tool => ({
-          name: t.name,
-          description: t.description ?? `${t.method} ${t.path}`,
-          inputSchema: { ...t.inputSchema, type: "object" },
-          annotations: {
-            readOnlyHint: t.access === "read",
-            destructiveHint: t.method === "DELETE",
-            openWorldHint: true,
-          },
-        }),
-      ),
-    };
-  });
+        ]
+      : tools.map(toMcpTool).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
-  server.setRequestHandler(CallToolRequestSchema, async (req): Promise<CallToolResult> => {
+  server.setRequestHandler("tools/list", async () => ({ tools: listed }));
+
+  server.setRequestHandler("tools/call", async (req): Promise<CallToolResult> => {
     const { name, arguments: args = {} } = req.params;
 
     if (name === STATUS_TOOL && tools.length === 0) {
@@ -76,12 +78,12 @@ export function buildMcpServer(
     if (!tool) return errorResult(`Unknown tool "${name}".`);
     if (!project.upstreamBaseUrl) return errorResult("This project has no API base URL configured yet.");
 
-    // TODO(week 3): check the end user's consent covers this tool and attach their credentials.
+    // TODO(PR-11/12): check the end user's consent covers this tool and attach their credentials.
     try {
       const request = buildUpstreamRequest(project.upstreamBaseUrl, tool, args);
       const result = await callUpstream(request, upstream);
       const text = typeof result.body === "string" ? result.body : JSON.stringify(result.body, null, 2);
-      // TODO(week 4): write an audit_logs row (status, latency, result.masked counts).
+      // TODO(PR-14): write an audit_logs row (status, latency, result.masked counts).
       return result.ok
         ? { content: [{ type: "text", text }] }
         : errorResult(`The API returned HTTP ${result.status}.\n${text}`);
