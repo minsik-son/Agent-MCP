@@ -28,6 +28,7 @@ export type AuditReason =
   | "approval_required"
   | "approval_declined"
   | "approval_limit"
+  | "rate_limited"
   | "internal_error";
 
 export interface AuditRecord {

@@ -48,7 +48,7 @@ beforeAll(async () => {
     AUTH_ISSUER: TEST_ISSUER,
     GATEWAY_ISSUER: TEST_GATEWAY,
     GATEWAY_JWKS_URL: `${gateway.url}/.well-known/jwks.json`,
-    HANDOFF_SECRET: "test-handoff-secret-0123456789abcdef",
+    HANDOFF_SECRET: "handoff-test-".repeat(3),
     HANDOFF_JWKS: undefined,
     API_KEY: undefined,
   };
@@ -211,7 +211,7 @@ describe("signed handoff into apps/auth (ADR-1)", () => {
   it("signs in first, then hands back the customer id (HS256)", async () => {
     const first = await fetch(`${shop.url}/agent-gate/connect?ag_request=${"a".repeat(43)}`, { redirect: "manual" });
     expect(first.headers.get("location")).toMatch(/^\/login\?next=/);
-    expect(await handoffWith({ alg: "HS256" }, shop.url, "test-handoff-secret-0123456789abcdef")).toBe("cus_1001");
+    expect(await handoffWith({ alg: "HS256" }, shop.url, "handoff-test-".repeat(3))).toBe("cus_1001");
   });
 
   it("works with ES256 and the shop's JWKS URL", async () => {

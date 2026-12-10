@@ -11,6 +11,7 @@ import type { Config } from "./config.ts";
 import { buildMcpServer, GATEWAY_VERSION, type Caller } from "./mcp.ts";
 import { AuthError, createTokenVerifier, READ_SCOPE, WRITE_SCOPE, remoteJwks, resourceUrl, wwwAuthenticate, type AccessToken } from "./auth.ts";
 import { TtlCache } from "./cache.ts";
+import { TokenBuckets } from "./rate-limit.ts";
 import type { GatewayConsent, GatewayProject, GatewayStore, GatewayToolRow } from "./store.ts";
 import { createSafeFetch } from "@agent-gate/core/net";
 import type { UpstreamOptions } from "./upstream.ts";
@@ -32,7 +33,8 @@ export type AppConfig = Pick<
   | "AUTH_ISSUER"
   | "AUTH_JWKS_URL"
   | "ASSERTION_JWKS"
->;
+> &
+  Partial<Pick<Config, "RATE_LIMIT_CONSENT_PER_MIN" | "RATE_LIMIT_PROJECT_PER_MIN">>;
 
 export interface AppDeps {
   /** Signing keys for access tokens; defaults to the issuer's remote JWKS. */
@@ -91,8 +93,17 @@ export function createApp(config: AppConfig, store: GatewayStore, deps: AppDeps 
   };
 
   /** D-3 step 9: the signed user assertion, plus static headers in assertion_header mode. */
+  const buckets = new TokenBuckets(now);
+  const consentLimit = { perMinute: config.RATE_LIMIT_CONSENT_PER_MIN ?? 60 };
+  const projectLimit = { perMinute: config.RATE_LIMIT_PROJECT_PER_MIN ?? 600 };
+
   const callerFor = (project: GatewayProject, token: AccessToken, consent: GatewayConsent): Caller => ({
     subject: consent.externalSubject,
+    rateLimit: () =>
+      buckets.take([
+        { key: `c:${consent.id}`, rule: consentLimit },
+        { key: `p:${project.id}`, rule: projectLimit },
+      ]),
     audit: (entry) =>
       audit.push({
         ...entry,
