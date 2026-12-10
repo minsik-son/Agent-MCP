@@ -7,6 +7,7 @@
  * service role key, which bypasses RLS.
  */
 import { randomBytes } from "node:crypto";
+import { isForbiddenHeader } from "@agent-gate/core";
 import express, { type NextFunction, type Request, type Response, type Router } from "express";
 import { z } from "zod";
 import type { Envelope } from "./crypto/envelope.ts";
@@ -122,6 +123,54 @@ export function internalRoutes(store: AuthStore, opts: InternalOptions): Router 
       oidcClientId: b.oidc_client_id,
     });
     await store.recordAdminEvent(projectId, userId, "identity.updated", { kind: "oidc", issuer });
+    res.json({ ok: true });
+  });
+
+  // ADR-2: how the gateway proves the user to the business's API, and an
+  // optional static header (e.g. X-Api-Key) for assertion_header mode. The
+  // value is write-only: stored sealed, never returned.
+  const headerName = z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "Use letters, digits and dashes only.")
+    .refine((n) => n === "authorization" || !isForbiddenHeader(n), "Agent Gate sets this header itself.");
+  const upstreamAuthBody = z.discriminatedUnion("mode", [
+    z.object({ mode: z.literal("assertion_bearer") }),
+    z.object({
+      mode: z.literal("assertion_header"),
+      header_name: headerName.optional(),
+      header_value: z.string().min(1).max(4000).optional(),
+      remove_header: z.boolean().optional(),
+    }),
+  ]);
+
+  router.put("/internal/projects/:projectId/upstream-auth", authorize, async (req, res) => {
+    const parsed = upstreamAuthBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "invalid_request", message: parsed.error.issues[0]?.message });
+      return;
+    }
+    const b = parsed.data;
+    const projectId = res.locals.projectId as string;
+    const userId = res.locals.userId as string;
+    if (b.mode === "assertion_header") {
+      if (b.header_value && !b.header_name) {
+        res.status(400).json({ error: "invalid_request", message: "Enter the header name." });
+        return;
+      }
+      if (b.remove_header) {
+        await store.deleteSecrets(projectId, "upstream_header");
+      } else if (b.header_name && b.header_value) {
+        const sealed = opts.envelope.seal(b.header_value, { projectId, kind: "upstream_header", name: b.header_name });
+        await store.putSecret(projectId, "upstream_header", b.header_name, sealed, userId);
+        // One static header per project for now: replacing it removes the old one.
+        await store.deleteSecrets(projectId, "upstream_header", b.header_name);
+        await store.recordAdminEvent(projectId, userId, "secret.created", { kind: "upstream_header", name: b.header_name });
+      }
+    }
+    await store.setUpstreamAuthMode(projectId, b.mode);
+    await store.recordAdminEvent(projectId, userId, "upstream_auth.updated", { mode: b.mode });
     res.json({ ok: true });
   });
 

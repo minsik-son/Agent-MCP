@@ -6,6 +6,7 @@ import { authUrl, gatewayUrl } from "@/lib/env";
 import { BaseUrlForm } from "./base-url-form";
 import { SignInSettings, type SignInSettingsProps } from "./sign-in-settings";
 import { SpecUpload } from "./spec-upload";
+import { UpstreamAuthSettings } from "./upstream-auth-settings";
 import { ToolList } from "./tool-list";
 
 const LATER = [
@@ -20,7 +21,7 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
     supabase.from("projects").select("*").eq("id", id).neq("status", "deleted").maybeSingle(),
     supabase
       .from("tools")
-      .select("id, project_id, name, description, method, path, access, sensitivity, enabled, needs_review, input_schema")
+      .select("id, project_id, name, description, method, path, access, sensitivity, enabled, needs_review, input_schema, binding, bound_params")
       .eq("project_id", id)
       .order("path")
       .order("method"),
@@ -46,6 +47,7 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
   const secrets = (secretData ?? []) as { kind: string; created_at: string }[];
   const secretCreatedAt = secrets.find((s) => s.kind === "handoff_hs256")?.created_at ?? null;
   const oidcSecretCreatedAt = secrets.find((s) => s.kind === "oidc_client_secret")?.created_at ?? null;
+  const staticHeader = (secrets as { kind: string; name: string; created_at: string }[]).find((s) => s.kind === "upstream_header") ?? null;
 
   const mcpUrl = `${gatewayUrl.replace(/\/$/, "")}/mcp/${project.slug}`;
   const region = DATA_REGIONS.find((r) => r.value === project.data_region)?.label ?? project.data_region;
@@ -97,6 +99,24 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
       </section>
 
       <section className="mt-8 rounded-xl border border-stone-200 bg-white p-6">
+        <h2 className="text-lg font-medium">How your API knows the user</h2>
+        <p className="mt-1 text-sm text-stone-600">
+          Every tool call to your API carries a short-lived token signed by Agent Gate that says which of your users it is
+          for. Check it in your API before you answer.
+        </p>
+        <div className="mt-4">
+          <UpstreamAuthSettings
+            projectId={project.id}
+            mode={project.upstream_auth_mode}
+            staticHeader={staticHeader ? { name: staticHeader.name, createdAt: staticHeader.created_at } : null}
+            gatewayUrl={gatewayUrl.replace(/\/$/, "")}
+            audience={audienceFor(project.upstream_base_url)}
+            slug={project.slug}
+          />
+        </div>
+      </section>
+
+      <section className="mt-8 rounded-xl border border-stone-200 bg-white p-6">
         <h2 className="text-lg font-medium">End-user sign-in</h2>
         <p className="mt-1 text-sm text-stone-600">
           When someone connects an AI assistant, Agent Gate sends them to sign in the way they already do with you: through
@@ -127,4 +147,14 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
       </div>
     </>
   );
+}
+
+/** The assertion's `aud`: the origin of the API base URL. */
+function audienceFor(baseUrl: string | null): string | null {
+  if (!baseUrl) return null;
+  try {
+    return new URL(baseUrl).origin;
+  } catch {
+    return null;
+  }
 }

@@ -57,6 +57,7 @@ beforeAll(async () => {
     GATEWAY_PUBLIC_URL: TEST_GATEWAY,
     AUTH_ISSUER: TEST_ISSUER,
     AUTH_JWKS_URL: undefined,
+    ASSERTION_JWKS: undefined,
   };
   gateway = createApp(config, store, { jwks: authority.jwks, now: () => clock }).listen(0, "127.0.0.1");
   await new Promise((r) => gateway.once("listening", r));

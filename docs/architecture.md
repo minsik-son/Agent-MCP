@@ -1191,3 +1191,9 @@ PR #2는 그대로 머지하지 않는다. 아래 4건을 같은 브랜치에 �
   - 캐시: 프로젝트 30초 + 실패 시 60초 stale, 동의 30초(stale 없음), LRU 5,000. 철회 후 10초엔 여전히 통과, 31초엔 401임을 가짜 시계로 테스트한다.
   - `tools/list`·`tools/call`은 「켜짐 ∩ 동의 ∩ 읽기」만. 쓰기 툴은 동의에 있어도 PR-21(호출별 승인) 전까지 내놓지 않는다. 동의하지 않은 툴 호출은 API를 부르지 않고 툴 오류를 돌려준다(감사 기록은 PR-14).
   - 새 환경 변수: 게이트웨이 `GATEWAY_PUBLIC_URL`, `AUTH_ISSUER`(운영에서 둘 다 https 필수), 선택 `AUTH_JWKS_URL`. 사업자 API에 사용자 assertion을 붙이는 일은 PR-12다. 그 전까지 게이트웨이를 공개 배포하지 않는다는 원칙은 그대로다.
+- **PR-12 (2026-12-10)**: 사용자 assertion과 subject-bound 파라미터.
+  - `apps/gateway/src/assertion.ts`: ADR-2 형식 그대로(`typ: agent-gate+jwt`, `iss` = `GATEWAY_PUBLIC_URL`, `aud` = `upstream_base_url`의 origin, `sub` = `external_subject`, `client_id`·`project`·`tool`·`consent_id`, 60초, `jti` = 요청마다 새 UUID). 키는 `ASSERTION_JWKS`(첫 키로 서명, 모든 키를 `/.well-known/jwks.json`에 공개, 비공개 멤버 제거). 운영에서 없으면 기동 거부, 개발은 기동마다 임시 키. `request_id`는 PR-14 감사 로그가 생기면 같은 값으로 맞춘다.
+  - 봉투 암호화(`Envelope`)를 `packages/core/src/crypto`로 옮겼다(apps/auth는 재수출). 게이트웨이는 RPC `gateway_load_upstream_headers`(마이그레이션 `20261218000000_upstream_headers.sql`)로 암호문만 읽고 직접 연다. 복호화 결과는 5분 캐시. 정적 헤더는 `assertion_header` 모드에서만 붙이고, 게이트웨이가 정하는 헤더(Host, Cookie, `agent-gate-*` 등)는 저장도 전송도 거부한다. 그 모드에서는 `Authorization`이 비므로 API 키용으로 허용한다. 프로젝트당 정적 헤더는 하나다.
+  - subject-bound(ADR-14): `tools.bound_params` = `[{ arg, bound: "subject" }]`. 경로·쿼리·헤더 파라미터만 묶을 수 있고, 스펙 재업로드로 사라진 인자는 무시한다. 묶인 인자는 `toAgentTool`(콘솔 미리보기와 게이트웨이가 같은 함수)에서 스키마·required에서 빠지고, `buildUpstreamRequest`가 에이전트가 보낸 값을 버린 뒤 `external_subject`로 채운다. 묶음 변경은 `security_hash`에 넣지 않았다(호출을 더 좁히는 방향이라 재검토를 강제하지 않음).
+  - 콘솔: 툴마다 「User ID parameters」(이름이 `userId` 등이면 제안 표시, 사업자가 버튼으로 확정), 프로젝트에 「How your API knows the user」(전송 방식, API 키 헤더 저장, 검증 방법 안내). 정적 헤더 값은 apps/auth 내부 API `PUT …/upstream-auth`가 암호화해 저장한다.
+  - 새 환경 변수: 게이트웨이 `ASSERTION_JWKS`, `AG_KEK_V1`(apps/auth와 같은 값). 둘 다 운영 필수.

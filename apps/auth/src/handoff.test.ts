@@ -16,6 +16,7 @@ const CONNECT_URL = "https://shop.example/agent-gate/connect";
 const CONSOLE_TOKEN = "console-user-token";
 
 let server: Server;
+const envelope = new Envelope(new Map([[1, Buffer.alloc(32, 9)]]), 1);
 let issuer: string;
 let secret: string;
 let clientId: string;
@@ -46,7 +47,7 @@ beforeAll(async () => {
     ALLOW_PRIVATE_FETCH: false,
     DCR_PER_IP_PER_HOUR: 100,
   };
-  server.on("request", createApp(config, store, new Envelope(new Map([[1, Buffer.alloc(32, 9)]]), 1)).app);
+  server.on("request", createApp(config, store, envelope).app);
 
   // The business sets up its sign-in connection from the console.
   const put = await internal(`${PROJECT_ID}/identity-connector`, {
@@ -213,6 +214,27 @@ describe("console internal API (ADR-2)", () => {
       body: JSON.stringify({ kind: "signed_handoff", connect_url: CONNECT_URL, handoff_alg: "ES256" }),
     });
     expect(bad.status).toBe(400);
+  });
+
+  it("stores the upstream API key header sealed and sets the mode (ADR-2)", async () => {
+    const put = (body: unknown) => internal(`${PROJECT_ID}/upstream-auth`, { method: "PUT", body: JSON.stringify(body) });
+    expect((await put({ mode: "assertion_header", header_name: "Host", header_value: "x" })).status).toBe(400);
+    expect((await put({ mode: "assertion_header", header_name: "agent-gate-assertion", header_value: "x" })).status).toBe(400);
+    expect((await put({ mode: "assertion_header", header_value: "x" })).status).toBe(400);
+
+    expect((await put({ mode: "assertion_header", header_name: "X-Api-Key", header_value: "sk_live_999" })).status).toBe(200);
+    expect(store.upstreamAuthModes.get(PROJECT_ID)).toBe("assertion_header");
+    const sealed = store.secrets.get(`${PROJECT_ID}/upstream_header/x-api-key`)!;
+    expect(sealed.ciphertext.toString("hex")).not.toContain(Buffer.from("sk_live_999").toString("hex"));
+    // The gateway opens it with the same row identity.
+    expect(envelope.open(sealed, { projectId: PROJECT_ID, kind: "upstream_header", name: "x-api-key" })).toBe("sk_live_999");
+
+    // A new header replaces the old one; going back to bearer keeps it for later.
+    expect((await put({ mode: "assertion_header", header_name: "authorization", header_value: "Bearer abc" })).status).toBe(200);
+    expect([...store.secrets.keys()].filter((k) => k.includes("/upstream_header/"))).toEqual([`${PROJECT_ID}/upstream_header/authorization`]);
+    expect((await put({ mode: "assertion_bearer" })).status).toBe(200);
+    expect(store.upstreamAuthModes.get(PROJECT_ID)).toBe("assertion_bearer");
+    expect(JSON.stringify(store.adminEvents)).not.toContain("sk_live_999");
   });
 
   it("shows the secret once and stores only ciphertext", async () => {

@@ -1,5 +1,6 @@
 "use server";
 
+import type { BoundParam, OperationBinding } from "@agent-gate/core";
 import { generateTools, parseSpec, SpecError, MAX_SPEC_BYTES } from "@agent-gate/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -117,6 +118,28 @@ export async function enableReadTools(projectId: string) {
   revalidatePath(`/dashboard/projects/${projectId}`);
 }
 
+/**
+ * Binds (or unbinds) a tool argument to the signed-in user's ID (ADR-14). The
+ * gateway then hides it from agents and fills it with the user's ID.
+ */
+export async function setBoundParam(projectId: string, toolId: string, arg: string, bind: boolean) {
+  const { supabase } = await requireUser();
+  const { data } = await supabase
+    .from("tools")
+    .select("binding, bound_params")
+    .eq("id", toolId)
+    .eq("project_id", projectId)
+    .maybeSingle();
+  if (!data) return;
+  const binding = data.binding as OperationBinding;
+  // Only path, query and header parameters can be bound (not body fields).
+  if (!binding.params.some((p) => p.arg === arg)) return;
+  const current = ((data.bound_params ?? []) as BoundParam[]).filter((b) => b.arg !== arg);
+  const next: BoundParam[] = bind ? [...current, { arg, bound: "subject" }] : current;
+  await supabase.from("tools").update({ bound_params: next }).eq("id", toolId).eq("project_id", projectId);
+  revalidatePath(`/dashboard/projects/${projectId}`);
+}
+
 export type SettingsState = { error?: string; saved?: boolean } | undefined;
 
 const baseUrlSchema = z.union([z.literal(""), z.url({ protocol: /^https?$/, error: "Enter an http(s) URL." })]);
@@ -173,6 +196,30 @@ export async function saveOidcSignIn(projectId: string, _prev: SignInState, form
   });
   if (!res.ok) {
     if (res.status === 400) return { error: String(res.data?.message ?? "Check the settings and try again.") };
+    return { error: "Could not save. Try again in a moment." };
+  }
+  revalidatePath(`/dashboard/projects/${projectId}`);
+  return { saved: true };
+}
+
+/** ADR-2: how the assertion is sent, plus an optional static header. The header value goes straight to apps/auth, which encrypts it. */
+export async function saveUpstreamAuth(projectId: string, _prev: SignInState, formData: FormData): Promise<SignInState> {
+  await requireUser();
+  const mode = String(formData.get("mode") ?? "assertion_bearer");
+  const name = String(formData.get("header_name") ?? "").trim();
+  const value = String(formData.get("header_value") ?? "");
+  const body =
+    mode === "assertion_header"
+      ? {
+          mode,
+          ...(name ? { header_name: name } : {}),
+          ...(value ? { header_value: value } : {}),
+          ...(formData.get("remove_header") ? { remove_header: true } : {}),
+        }
+      : { mode: "assertion_bearer" };
+  const res = await callAuthInternal(`projects/${projectId}/upstream-auth`, { method: "PUT", body });
+  if (!res.ok) {
+    if (res.status === 400) return { error: String(res.data?.message ?? "Check the header and try again.") };
     return { error: "Could not save. Try again in a moment." };
   }
   revalidatePath(`/dashboard/projects/${projectId}`);

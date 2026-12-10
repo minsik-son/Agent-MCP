@@ -2,6 +2,7 @@ import type { AddressInfo } from "node:net";
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client, StreamableHTTPClientTransport, type VersionNegotiationMode } from "@modelcontextprotocol/client";
+import { Envelope } from "@agent-gate/core/crypto";
 import { createApp, type AppConfig } from "./app.ts";
 import { InMemoryStore, type GatewayToolRow } from "./store.ts";
 import { createTestAuthority, TEST_GATEWAY, TEST_ISSUER, type TestAuthority } from "./testing.ts";
@@ -11,6 +12,7 @@ const config: AppConfig = {
   GATEWAY_PUBLIC_URL: TEST_GATEWAY,
   AUTH_ISSUER: TEST_ISSUER,
   AUTH_JWKS_URL: undefined,
+  ASSERTION_JWKS: undefined,
   HOST: "127.0.0.1",
   ALLOWED_HOSTS: undefined,
   ALLOW_PRIVATE_UPSTREAMS: true, // the fake API below runs on localhost
@@ -255,7 +257,10 @@ describe("production upstream rules (B-09)", () => {
       [{ id: "p3", slug: "prod", name: "Prod Shop", upstreamBaseUrl: "http://127.0.0.1:9/v1" }],
       { p3: [getOrder] },
     );
-    const app = createApp({ ...config, NODE_ENV: "production", ALLOW_PRIVATE_UPSTREAMS: false }, prodStore, { jwks: authority.jwks });
+    const app = createApp({ ...config, NODE_ENV: "production", ALLOW_PRIVATE_UPSTREAMS: false }, prodStore, {
+      jwks: authority.jwks,
+      envelope: new Envelope(new Map([[1, Buffer.alloc(32, 2)]]), 1),
+    });
     const server = app.listen(0, "127.0.0.1");
     await new Promise((r) => server.once("listening", r));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp/prod`;

@@ -7,3 +7,4 @@ export * from "./headers.ts";
 export * from "./sanitize.ts";
 export * from "./validate.ts";
 export * from "./agent-view.ts";
+export * from "./subject.ts";

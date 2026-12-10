@@ -98,6 +98,10 @@ export interface AuthStore {
   saveConnector(row: IdentityConnectorRow): Promise<void>;
   getSecret(projectId: string, kind: SecretKind, name?: string): Promise<SealedSecret | null>;
   putSecret(projectId: string, kind: SecretKind, name: string, sealed: SealedSecret, createdBy: string): Promise<void>;
+  /** Deletes a project's secrets of one kind, except the named one (if given). */
+  deleteSecrets(projectId: string, kind: SecretKind, keepName?: string): Promise<void>;
+  /** projects.upstream_auth_mode (ADR-2). */
+  setUpstreamAuthMode(projectId: string, mode: "assertion_bearer" | "assertion_header"): Promise<void>;
   /** Enabled tools and limits for the consent screen. */
   consentContext(projectId: string): Promise<ConsentContext>;
   /** Records an approved consent in one transaction (RPC grant_consent). Throws ConsentError. */
@@ -285,6 +289,18 @@ export class SupabaseAuthStore implements AuthStore {
     if (error) throw error;
   }
 
+  async deleteSecrets(projectId: string, kind: SecretKind, keepName?: string) {
+    let q = this.db.from("project_secrets").delete().eq("project_id", projectId).eq("kind", kind);
+    if (keepName !== undefined) q = q.neq("name", keepName);
+    const { error } = await q;
+    if (error) throw error;
+  }
+
+  async setUpstreamAuthMode(projectId: string, mode: "assertion_bearer" | "assertion_header") {
+    const { error } = await this.db.from("projects").update({ upstream_auth_mode: mode }).eq("id", projectId);
+    if (error) throw error;
+  }
+
   async upsertEndUser(projectId: string, externalSubject: string) {
     const { data, error } = await this.db
       .from("end_users")
@@ -429,6 +445,15 @@ export class InMemoryAuthStore implements AuthStore {
   }
   async putSecret(projectId: string, kind: SecretKind, name: string, sealed: SealedSecret, createdBy: string) {
     this.secrets.set(`${projectId}/${kind}/${name}`, { ...sealed, createdBy });
+  }
+  readonly upstreamAuthModes = new Map<string, string>();
+  async deleteSecrets(projectId: string, kind: SecretKind, keepName?: string) {
+    for (const k of [...this.secrets.keys()]) {
+      if (k.startsWith(`${projectId}/${kind}/`) && k !== `${projectId}/${kind}/${keepName}`) this.secrets.delete(k);
+    }
+  }
+  async setUpstreamAuthMode(projectId: string, mode: "assertion_bearer" | "assertion_header") {
+    this.upstreamAuthModes.set(projectId, mode);
   }
   async upsertEndUser(projectId: string, externalSubject: string) {
     const key = `${projectId}/${externalSubject}`;

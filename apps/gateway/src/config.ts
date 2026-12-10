@@ -22,6 +22,10 @@ const schema = z
     AUTH_ISSUER: z.url().default("http://localhost:8788"),
     /** Defaults to `${AUTH_ISSUER}/jwks` (oidc-provider's JWKS route). */
     AUTH_JWKS_URL: z.url().optional(),
+    /** Private JWKS for the user assertion (ADR-2): current key first. Required in production. */
+    ASSERTION_JWKS: z.string().min(1).optional(),
+    /** Key-encryption key (base64 of 32 bytes), same as apps/auth: opens static upstream headers. */
+    AG_KEK_V1: z.string().min(1).optional(),
     SUPABASE_URL: z.url().optional(),
     SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
     // Local development only: lets projects point at http://localhost APIs.
@@ -45,6 +49,14 @@ const schema = z
   .refine((c) => c.NODE_ENV !== "production" || (c.GATEWAY_PUBLIC_URL.startsWith("https://") && c.AUTH_ISSUER.startsWith("https://")), {
     message: "GATEWAY_PUBLIC_URL and AUTH_ISSUER must be https in production.",
     path: ["AUTH_ISSUER"],
+  })
+  .refine((c) => c.NODE_ENV !== "production" || !!c.ASSERTION_JWKS, {
+    message: "ASSERTION_JWKS is required in production.",
+    path: ["ASSERTION_JWKS"],
+  })
+  .refine((c) => c.NODE_ENV !== "production" || !!c.AG_KEK_V1, {
+    message: "AG_KEK_V1 is required in production (static upstream headers are encrypted with it).",
+    path: ["AG_KEK_V1"],
   });
 
 export type Config = z.infer<typeof schema>;
