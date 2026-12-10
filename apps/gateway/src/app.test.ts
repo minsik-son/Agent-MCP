@@ -71,9 +71,22 @@ beforeAll(async () => {
       { id: "p1", slug: "demo", name: "Demo Shop", upstreamBaseUrl: null },
       { id: "p2", slug: "shop", name: "Maple Shop", upstreamBaseUrl: `${apiUrl}/v1` },
       { id: "p4", slug: "multi", name: "Multi Shop", upstreamBaseUrl: `${apiUrl}/v1` },
+      {
+        id: "p5",
+        slug: "policy",
+        name: "Policy Shop",
+        upstreamBaseUrl: `${apiUrl}/v1`,
+        maskingPolicy: {
+          rules: [
+            { path: "customer.email", action: "allow" },
+            { path: "status", action: "drop", tool: "getOrder" },
+          ],
+        },
+      },
     ],
     {
       p2: [getOrder],
+      p5: [getOrder],
       p4: [
         { ...getOrder, id: "00000000-0000-4000-8000-000000000002", name: "zGetCustomer", description: "Find\u200B a customer. More at https://evil.example/x" },
         getOrder,
@@ -248,6 +261,43 @@ describe.each([
     expect(missing.isError).toBe(true);
     expect(JSON.stringify(missing.content)).toContain("orderId");
     await client.close();
+  });
+});
+
+describe("PII masking v2 (PR-13)", () => {
+  it("applies the project's masking policy: allowed fields pass through", async () => {
+    const client = await connect("policy", MODERN);
+    const result = await client.callTool({ name: "getOrder", arguments: { orderId: "42" } });
+    expect(JSON.parse((result.content as { text: string }[])[0]!.text)).toEqual({
+      id: "42",
+      customer: { email: "jane@example.com", phone: "[REDACTED:phone]" },
+    });
+    await client.close();
+  });
+
+  it("returns a tool error and never the original when masking fails", async () => {
+    const failStore = new InMemoryStore([{ id: "p6", slug: "fail", name: "Fail Shop", upstreamBaseUrl: store.projects[1]!.upstreamBaseUrl }], {
+      p6: [getOrder],
+    });
+    const app = createApp(config, failStore, {
+      jwks: authority.jwks,
+      mask: () => {
+        throw new Error("masker exploded");
+      },
+    });
+    const server = app.listen(0, "127.0.0.1");
+    await new Promise((r) => server.once("listening", r));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp/fail`;
+    const client = await connect("fail", MODERN, url, failStore);
+    const result = await client.callTool({ name: "getOrder", arguments: { orderId: "42" } });
+    expect(result.isError).toBe(true);
+    const text = JSON.stringify(result.content);
+    expect(text).toContain("could not check it for personal information");
+    expect(text).not.toContain("jane@example.com");
+    expect(text).not.toContain("604-555-1234");
+    expect(text).not.toContain("shipped");
+    await client.close();
+    await close(server);
   });
 });
 

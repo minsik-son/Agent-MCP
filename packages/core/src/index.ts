@@ -1,5 +1,5 @@
 export * from "./types.ts";
-export * from "./pii.ts";
+export * from "./pii/index.ts";
 export * from "./openapi.ts";
 export * from "./errors.ts";
 export * from "./request.ts";

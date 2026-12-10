@@ -1,9 +1,11 @@
+import { EMPTY_POLICY, parseMaskingPolicy, type MaskingPolicy } from "@agent-gate/core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { DATA_REGIONS, type ApiSpecRow, type Project, type ToolRow } from "@/lib/database.types";
 import { authUrl, gatewayUrl } from "@/lib/env";
 import { BaseUrlForm } from "./base-url-form";
+import { MaskingSettings } from "./masking-settings";
 import { SignInSettings, type SignInSettingsProps } from "./sign-in-settings";
 import { SpecUpload } from "./spec-upload";
 import { UpstreamAuthSettings } from "./upstream-auth-settings";
@@ -48,6 +50,13 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
   const secretCreatedAt = secrets.find((s) => s.kind === "handoff_hs256")?.created_at ?? null;
   const oidcSecretCreatedAt = secrets.find((s) => s.kind === "oidc_client_secret")?.created_at ?? null;
   const staticHeader = (secrets as { kind: string; name: string; created_at: string }[]).find((s) => s.kind === "upstream_header") ?? null;
+
+  let maskingPolicy: MaskingPolicy;
+  try {
+    maskingPolicy = parseMaskingPolicy(project.masking_policy);
+  } catch {
+    maskingPolicy = EMPTY_POLICY;
+  }
 
   const mcpUrl = `${gatewayUrl.replace(/\/$/, "")}/mcp/${project.slug}`;
   const region = DATA_REGIONS.find((r) => r.value === project.data_region)?.label ?? project.data_region;
@@ -95,6 +104,21 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
               No tools yet. Upload a spec to generate them.
             </div>
           )}
+        </div>
+      </section>
+
+      <section className="mt-8 rounded-xl border border-stone-200 bg-white p-6">
+        <h2 className="text-lg font-medium">Personal data masking</h2>
+        <p className="mt-1 text-sm text-stone-600">
+          Agent Gate checks every API response before an AI assistant sees it and masks personal data. Add rules to show a
+          field that is safe to share, or to mask or remove one that the defaults miss.
+        </p>
+        <div className="mt-4">
+          <MaskingSettings
+            projectId={project.id}
+            rules={maskingPolicy.rules}
+            toolNames={[...new Set(tools.map((t) => t.name))].sort()}
+          />
         </div>
       </section>
 

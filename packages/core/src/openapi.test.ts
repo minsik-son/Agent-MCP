@@ -176,3 +176,40 @@ describe("size limits (B-04)", () => {
     expect(() => generateTools({ openapi: "3.0.3", paths })).toThrow(SpecError);
   });
 });
+
+describe("x-agent-gate-pii in response schemas", () => {
+  it("turns marks into masking rules for the tool", () => {
+    const { tools } = generateTools({
+      openapi: "3.1.0",
+      info: { title: "t", version: "1" },
+      paths: {
+        "/orders": {
+          get: {
+            operationId: "listOrders",
+            responses: {
+              "200": {
+                content: { "application/json": { schema: { $ref: "#/components/schemas/OrderList" } } },
+              },
+            },
+          },
+        },
+        "/ping": { get: { operationId: "ping", responses: { "204": { description: "ok" } } } },
+      },
+      components: {
+        schemas: {
+          OrderList: {
+            type: "object",
+            properties: { orders: { type: "array", items: { $ref: "#/components/schemas/Order" } } },
+          },
+          Order: {
+            type: "object",
+            properties: { tracking_number: { type: "string", "x-agent-gate-pii": "allow" } },
+          },
+        },
+      },
+    });
+    const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
+    expect(byName.listOrders?.piiRules).toEqual([{ path: "orders[*].tracking_number", action: "allow", source: "spec" }]);
+    expect(byName.ping?.piiRules).toBeUndefined();
+  });
+});

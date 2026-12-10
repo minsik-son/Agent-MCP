@@ -1197,3 +1197,10 @@ PR #2는 그대로 머지하지 않는다. 아래 4건을 같은 브랜치에 �
   - subject-bound(ADR-14): `tools.bound_params` = `[{ arg, bound: "subject" }]`. 경로·쿼리·헤더 파라미터만 묶을 수 있고, 스펙 재업로드로 사라진 인자는 무시한다. 묶인 인자는 `toAgentTool`(콘솔 미리보기와 게이트웨이가 같은 함수)에서 스키마·required에서 빠지고, `buildUpstreamRequest`가 에이전트가 보낸 값을 버린 뒤 `external_subject`로 채운다. 묶음 변경은 `security_hash`에 넣지 않았다(호출을 더 좁히는 방향이라 재검토를 강제하지 않음).
   - 콘솔: 툴마다 「User ID parameters」(이름이 `userId` 등이면 제안 표시, 사업자가 버튼으로 확정), 프로젝트에 「How your API knows the user」(전송 방식, API 키 헤더 저장, 검증 방법 안내). 정적 헤더 값은 apps/auth 내부 API `PUT …/upstream-auth`가 암호화해 저장한다.
   - 새 환경 변수: 게이트웨이 `ASSERTION_JWKS`, `AG_KEK_V1`(apps/auth와 같은 값). 둘 다 운영 필수.
+- **PR-13 (2026-12-10)**: PII v2 (ADR-7, B-10, B-11).
+  - `packages/core/src/pii/`: `detect.ts`(값 패턴), `keys.ts`(키 이름), `policy.ts`(필드 정책·`x-agent-gate-pii`), `index.ts`(`maskPii`). 패턴은 한 번에 모든 후보 구간을 찾고 겹치면 앞·긴 것을 남긴다. 숫자는 글자·숫자·「구분자+글자」에 붙어 있으면 후보가 아니다(`ORD-2026-000123-4567`).
+  - 문서와 다르게 정한 점: (1) 키 이름은 「포함」이 아니라 단어 단위로 맞춘다(`hotel`≠`tel`, `business`≠`sin`). 5자 이상 키워드만 앞뒤 붙은 형태(`useremail`, `phonenumber`)도 잡는다. (2) SIN·SSN은 자유 텍스트에서 구분자 있는 형식만 잡는다(구분자 없는 9자리는 주문번호와 구별이 안 됨). 키 이름(`sin`, `ssn`)이면 형식과 무관하게 가린다. 주민번호도 하이픈 형식만. (3) 카드는 Luhn에 더해 발급사 접두사(2221–2720, 3x, 4, 51–55, 6)를 본다. epoch ms(1로 시작)가 여기서 빠진다. (4) 카드·SIN·SSN·주민번호 키라도 값에 숫자가 없으면 가리지 않는다(`card_brand: "visa"`).
+  - 정책: 경로 문법은 `a.b`, `[*]`, `*`, `**`. 규칙은 `tool`로 툴 한정 가능. 여러 규칙이 겹치면 drop > mask > allow. `allow` 아래에서는 키 이름 규칙과 이메일·전화 패턴이 꺼지고 카드·SIN·SSN·주민번호는 그대로 가린다. 스펙의 `x-agent-gate-pii`는 업로드 때 `source: "spec"` 규칙으로 바뀌어 이전 스펙 규칙을 대체한다(콘솔 규칙은 유지).
+  - 실패 처리: 256 노드마다 시간을 재고 200 ms를 넘거나 예외가 나면 `PiiMaskingError`. 게이트웨이는 응답 대신 툴 오류를 돌려주고 로그에는 오류 이름만 남긴다. 저장된 정책이 깨져 있으면 규칙 없음(가장 많이 가림)으로 동작한다.
+  - 마이그레이션 `20261219000000_masking_policy.sql`: `masking_policy` 모양·크기 CHECK. 감사 로그 카운트 종류에 `iban`, `dob`, `address`, `secret`, `field`가 추가됐다(PR-14에서 그대로 저장).
+  - 남은 것: 「비정형 필드」 표시(자유 텍스트 필드 안내)는 콘솔에 아직 없다. PR-26 토큰화 때 함께 본다.

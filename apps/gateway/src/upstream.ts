@@ -1,4 +1,4 @@
-import { maskPii, type MaskResult, type UpstreamRequest } from "@agent-gate/core";
+import { maskPii, type MaskCounts, type MaskOptions, type UpstreamRequest } from "@agent-gate/core";
 import { UnsafeUrlError, type SafeFetcher } from "@agent-gate/core/net";
 
 export class UpstreamError extends Error {}
@@ -8,6 +8,8 @@ export interface UpstreamOptions {
   fetcher: SafeFetcher;
   timeoutMs: number;
   maxResponseBytes: number;
+  /** Replaces maskPii (tests). */
+  mask?: typeof maskPii;
 }
 
 export interface UpstreamResult {
@@ -15,10 +17,17 @@ export interface UpstreamResult {
   ok: boolean;
   /** Parsed JSON when possible, otherwise text. PII already masked. */
   body: unknown;
-  masked: MaskResult<unknown>["counts"];
+  masked: MaskCounts;
 }
 
-export async function callUpstream(req: UpstreamRequest, opts: UpstreamOptions): Promise<UpstreamResult> {
+/** Thrown when the response could not be checked for PII. The original is never returned (ADR-7). */
+export class MaskingFailedError extends UpstreamError {}
+
+export async function callUpstream(
+  req: UpstreamRequest,
+  opts: UpstreamOptions,
+  masking: Pick<MaskOptions, "policy" | "tool"> = {},
+): Promise<UpstreamResult> {
   let res: Awaited<ReturnType<SafeFetcher["fetch"]>>;
   try {
     res = await opts.fetcher.fetch(req.url, {
@@ -48,7 +57,17 @@ export async function callUpstream(req: UpstreamRequest, opts: UpstreamOptions):
     }
   }
 
-  const { value, counts } = maskPii(body);
+  let masked: ReturnType<typeof maskPii>;
+  try {
+    masked = (opts.mask ?? maskPii)(body, masking);
+  } catch (e) {
+    // Only the error name: the message could quote the response.
+    console.error("[gateway] PII masking failed; response withheld", { tool: masking.tool, error: (e as Error).name });
+    throw new MaskingFailedError(
+      "Agent Gate withheld this response because it could not check it for personal information. Try again, or ask for less data.",
+    );
+  }
+  const { value, counts } = masked;
   return { status: res.status, ok: res.ok, body: value, masked: counts };
 }
 
