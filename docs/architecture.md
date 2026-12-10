@@ -1209,5 +1209,5 @@ PR #2는 그대로 머지하지 않는다. 아래 4건을 같은 브랜치에 �
   - 로컬 Postgres 16 확인: 배치 2행 기록, UPDATE·DELETE·TRUNCATE 실패, `reason`에 자유 문구를 넣으면 거부, `authenticated`는 RPC 실행 불가, `audit_purge`만 삭제 가능, 파티션 5개 모두 RLS 켜짐.
   - `apps/gateway/src/audit.ts`: 메모리 큐, 1초 또는 100건마다 배치, 실패하면 앞에 남겨 두고 최대 30초까지 늦추며 다시 시도. 큐가 5,000건이면 `/mcp` 요청이 503(`Retry-After: 5`). 종료 신호에 남은 행을 쓴다.
   - 기록 지점은 `tools/call` 하나다. 결과마다 정확히 1행: `ok`, `denied`(`tool_not_granted`, `unknown_tool`), `error`(`upstream_http_error`, `upstream_timeout`, `masking_failed`, `invalid_arguments` 등 고정 코드). 인자가 틀린 호출은 사업자 API를 부르지 않았지만 에이전트 쪽 실패라 `error`로 둔다(ADR-15 호출 수에 들어감, PR-23에서 다시 볼 것). 에이전트가 보낸 툴 이름은 식별자 형식일 때만 저장한다. 401/403(토큰·동의 단계)은 사용자를 특정할 수 없어 기록하지 않는다(D-3의 「4단계 이후」).
-  - `request_id`는 호출마다 만들고 assertion의 `jti`가 아니라 `request_id` 클레임과 같은 값이다(PR-12 메모의 약속).
+  - `request_id`는 호출마다 새로 만들고, 그 호출의 assertion `jti`와 같은 값이다. 사업자 API 로그와 감사 로그를 이 값으로 맞춰 볼 수 있다(PR-12 메모의 약속).
   - 콘솔 `/dashboard/projects/[id]/audit`: 사용자 ID(사업자의 user ID), 툴, 결과로 거르고 50행씩 이전 페이지로 넘긴다.
