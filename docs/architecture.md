@@ -1138,3 +1138,11 @@ PR #2는 그대로 머지하지 않는다. 아래 4건을 같은 브랜치에 �
 - [Gowling WLG: Understanding Bill C-36](https://gowlingwlg.com/insights-resources/articles/2026/understanding-bill-c36): 2026년 6월 15일 발의, 1독회
 
 패키지 버전은 2026-12-09 npm 레지스트리 기준이다: `oidc-provider` 9.16.1, `@modelcontextprotocol/server` 2.5.0, `@modelcontextprotocol/express` 2.0.2, `jose` 6.3.1.
+
+## 결정 기록 (창업자 답변)
+
+- **2026-12-10, I절 Q4**: 첫 데모에 쓰기 작업(예약 변경·주문 취소)이 **필요하다**. 따라서
+  - PR-21(쓰기 승인)을 MVP에 포함하고 PR-16(데모 앱) **앞**으로 옮긴다. 새 MVP 순서: … PR-13 → PR-14 → PR-15 → **PR-21** → PR-16 → PR-17 → PR-18.
+  - ADR-8의 「읽기 전용 MVP」와 H절 10번의 「MVP에서 쓰기 툴을 서비스하지 않는다」는 이 결정으로 바뀐다. 단, 쓰기 툴은 PR-21의 URL 승인(`input_required`) 흐름을 거칠 때만 서비스하고, form elicitation이나 프롬프트 문구로 승인을 대신하지 않는다는 원칙은 그대로다.
+  - MVP 수용 시나리오에 「쓰기 툴 1개(예: 주문 취소)를 동의하고, 호출 시 승인 페이지를 거친 뒤 1회만 실행되며 감사 로그에 남는다」를 추가한다.
+  - 일정은 1~2주 늘어난다(문서 추정 기준 7~9주).
