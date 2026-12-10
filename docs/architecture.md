@@ -1204,3 +1204,10 @@ PR #2는 그대로 머지하지 않는다. 아래 4건을 같은 브랜치에 �
   - 실패 처리: 256 노드마다 시간을 재고 200 ms를 넘거나 예외가 나면 `PiiMaskingError`. 게이트웨이는 응답 대신 툴 오류를 돌려주고 로그에는 오류 이름만 남긴다. 저장된 정책이 깨져 있으면 규칙 없음(가장 많이 가림)으로 동작한다.
   - 마이그레이션 `20261219000000_masking_policy.sql`: `masking_policy` 모양·크기 CHECK. 감사 로그 카운트 종류에 `iban`, `dob`, `address`, `secret`, `field`가 추가됐다(PR-14에서 그대로 저장).
   - 남은 것: 「비정형 필드」 표시(자유 텍스트 필드 안내)는 콘솔에 아직 없다. PR-26 토큰화 때 함께 본다.
+- **PR-14 (2026-12-10)**: 감사 로그 기록과 조회 (ADR-13, B-17).
+  - 마이그레이션 `20261220000000_audit_logs.sql`(문서의 `20261215000000`은 PR-19가 먼저 씀). E절 초안대로 월 파티션·추가 전용·`audit_purge`·`audit_insert_batch`(서비스 롤만, 한 번에 500행까지). 초안과 다른 점: (1) `oauth_client_id uuid` 대신 토큰에 있는 `client_id` 텍스트를 저장한다. (2) 그달 파티션이 없어도 배치를 잃지 않도록 DEFAULT 파티션을 둔다. (3) TRUNCATE도 막는다. (4) 게이트웨이 시계는 하루 안쪽일 때만 믿는다. pg_cron이 있으면 매월 25일 다음 달 파티션을 만든다(Supabase에서 확장을 켜야 함). 요금제별 보존 작업은 요금제가 생기는 PR-23에서 건다.
+  - 로컬 Postgres 16 확인: 배치 2행 기록, UPDATE·DELETE·TRUNCATE 실패, `reason`에 자유 문구를 넣으면 거부, `authenticated`는 RPC 실행 불가, `audit_purge`만 삭제 가능, 파티션 5개 모두 RLS 켜짐.
+  - `apps/gateway/src/audit.ts`: 메모리 큐, 1초 또는 100건마다 배치, 실패하면 앞에 남겨 두고 최대 30초까지 늦추며 다시 시도. 큐가 5,000건이면 `/mcp` 요청이 503(`Retry-After: 5`). 종료 신호에 남은 행을 쓴다.
+  - 기록 지점은 `tools/call` 하나다. 결과마다 정확히 1행: `ok`, `denied`(`tool_not_granted`, `unknown_tool`), `error`(`upstream_http_error`, `upstream_timeout`, `masking_failed`, `invalid_arguments` 등 고정 코드). 인자가 틀린 호출은 사업자 API를 부르지 않았지만 에이전트 쪽 실패라 `error`로 둔다(ADR-15 호출 수에 들어감, PR-23에서 다시 볼 것). 에이전트가 보낸 툴 이름은 식별자 형식일 때만 저장한다. 401/403(토큰·동의 단계)은 사용자를 특정할 수 없어 기록하지 않는다(D-3의 「4단계 이후」).
+  - `request_id`는 호출마다 만들고 assertion의 `jti`가 아니라 `request_id` 클레임과 같은 값이다(PR-12 메모의 약속).
+  - 콘솔 `/dashboard/projects/[id]/audit`: 사용자 ID(사업자의 user ID), 툴, 결과로 거르고 50행씩 이전 페이지로 넘긴다.

@@ -13,7 +13,6 @@ import { ToolList } from "./tool-list";
 
 const LATER = [
   { title: "Consents", body: "End users who connected an agent, what they allowed, and revocations.", when: "Week 3" },
-  { title: "Audit log", body: "Every tool call with agent, user, result and masked PII counts.", when: "Week 4" },
 ];
 
 export default async function ProjectPage({ params }: PageProps<"/dashboard/projects/[id]">) {
@@ -159,6 +158,13 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
       </section>
 
       <div className="mt-8 grid gap-4 sm:grid-cols-2">
+        <Link
+          href={`/dashboard/projects/${project.id}/audit`}
+          className="rounded-xl border border-stone-200 bg-white p-5 hover:border-stone-400"
+        >
+          <h2 className="font-medium">Audit log →</h2>
+          <p className="mt-2 text-sm text-stone-600">Every tool call with assistant, user, result and masked personal data counts.</p>
+        </Link>
         {LATER.map((s) => (
           <section key={s.title} className="rounded-xl border border-stone-200 bg-white p-5">
             <div className="flex items-center justify-between">

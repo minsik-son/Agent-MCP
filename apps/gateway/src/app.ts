@@ -1,5 +1,4 @@
 import type { Express, Request, Response } from "express";
-import { randomUUID } from "node:crypto";
 import type { JWTVerifyGetKey } from "jose";
 import { isForbiddenHeader } from "@agent-gate/core";
 import { envelopeFromEnv, type Envelope } from "@agent-gate/core/crypto";
@@ -14,6 +13,7 @@ import { TtlCache } from "./cache.ts";
 import type { GatewayConsent, GatewayProject, GatewayStore, GatewayToolRow } from "./store.ts";
 import { createSafeFetch } from "@agent-gate/core/net";
 import type { UpstreamOptions } from "./upstream.ts";
+import { AuditQueue } from "./audit.ts";
 
 const jsonRpcError = (res: Response, status: number, code: number, message: string) =>
   res.status(status).json({ jsonrpc: "2.0", error: { code, message }, id: null });
@@ -41,6 +41,8 @@ export interface AppDeps {
   signer?: AssertionSigner;
   /** Opens static upstream headers; created from AG_KEK_V* when omitted. */
   envelope?: Envelope;
+  /** Audit writer; defaults to a queue over the store (ADR-13). */
+  audit?: AuditQueue;
   /** Replaces the PII masker (tests of the fail-closed path). */
   mask?: UpstreamOptions["mask"];
 }
@@ -53,8 +55,14 @@ export const CACHE_TTL_MS = 30_000;
 
 const trimSlash = (url: string) => url.replace(/\/+$/, "");
 
-export function createApp(config: AppConfig, store: GatewayStore, deps: AppDeps = {}): Express {
+export interface GatewayApp extends Express {
+  /** Flush on shutdown. */
+  audit: AuditQueue;
+}
+
+export function createApp(config: AppConfig, store: GatewayStore, deps: AppDeps = {}): GatewayApp {
   const now = deps.now ?? Date.now;
+  const audit = deps.audit ?? new AuditQueue({ sink: store });
   const projects = new TtlCache<GatewayProject | null>({ ttlMs: CACHE_TTL_MS, staleMs: 60_000, now });
   // No stale window: a revoked consent must stop working within the TTL.
   const consents = new TtlCache<GatewayConsent | null>({ ttlMs: CACHE_TTL_MS, now });
@@ -83,7 +91,16 @@ export function createApp(config: AppConfig, store: GatewayStore, deps: AppDeps 
   /** D-3 step 9: the signed user assertion, plus static headers in assertion_header mode. */
   const callerFor = (project: GatewayProject, token: AccessToken, consent: GatewayConsent): Caller => ({
     subject: consent.externalSubject,
-    async credentials(tool): Promise<Record<string, string>> {
+    audit: (entry) =>
+      audit.push({
+        ...entry,
+        createdAt: new Date(now()).toISOString(),
+        projectId: project.id,
+        consentId: consent.id,
+        endUserId: consent.endUserId,
+        clientId: token.clientId,
+      }),
+    async credentials(tool, requestId): Promise<Record<string, string>> {
       const assertion = await (await signer).sign({
         audience: new URL(project.upstreamBaseUrl!).origin,
         subject: consent.externalSubject,
@@ -91,7 +108,7 @@ export function createApp(config: AppConfig, store: GatewayStore, deps: AppDeps 
         project: project.slug,
         tool: tool.name,
         consentId: consent.id,
-        requestId: randomUUID(),
+        requestId,
       });
       if (project.upstreamAuthMode === "assertion_header") {
         const statics = await staticHeaders.get(project.id, () => loadStaticHeaders(project.id));
@@ -164,6 +181,11 @@ export function createApp(config: AppConfig, store: GatewayStore, deps: AppDeps 
       const slug = req.params.slug;
       const project = await projects.get(slug, () => store.loadProject(slug));
       if (!project) return jsonRpcError(res, 404, -32001, "Unknown project");
+      // ADR-13: no call may run that cannot be audited.
+      if (audit.full) {
+        res.set("retry-after", "5");
+        return jsonRpcError(res, 503, -32000, "The gateway is busy. Try again in a few seconds.");
+      }
 
       let allowed: GatewayToolRow[];
       let caller: Caller;
@@ -196,5 +218,5 @@ export function createApp(config: AppConfig, store: GatewayStore, deps: AppDeps 
   app.get("/mcp/:slug", methodNotAllowed);
   app.delete("/mcp/:slug", methodNotAllowed);
 
-  return app;
+  return Object.assign(app, { audit });
 }
