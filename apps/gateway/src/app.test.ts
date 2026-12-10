@@ -1,8 +1,7 @@
 import type { AddressInfo } from "node:net";
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { Client, StreamableHTTPClientTransport, type VersionNegotiationMode } from "@modelcontextprotocol/client";
 import { createApp, type AppConfig } from "./app.ts";
 import { InMemoryStore, type GatewayToolRow } from "./store.ts";
 
@@ -54,8 +53,12 @@ beforeAll(async () => {
     [
       { id: "p1", slug: "demo", name: "Demo Shop", upstreamBaseUrl: null },
       { id: "p2", slug: "shop", name: "Maple Shop", upstreamBaseUrl: `${apiUrl}/v1` },
+      { id: "p4", slug: "multi", name: "Multi Shop", upstreamBaseUrl: `${apiUrl}/v1` },
     ],
-    { p2: [getOrder] },
+    {
+      p2: [getOrder],
+      p4: [{ ...getOrder, name: "zGetCustomer" }, getOrder, { ...getOrder, name: "aListOrders" }],
+    },
   );
   gateway = createApp(config, store).listen(0, "127.0.0.1");
   await new Promise((r) => gateway.once("listening", r));
@@ -67,9 +70,20 @@ afterAll(async () => {
   await close(fakeApi);
 });
 
-async function connect(slug: string) {
-  const client = new Client({ name: "test-client", version: "0.0.0" });
-  await client.connect(new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp/${slug}`)));
+const MODERN: VersionNegotiationMode = { pin: "2026-07-28" };
+const LEGACY: VersionNegotiationMode = "legacy";
+
+/** Raw JSON-RPC response bodies the client received, to check wire-level fields. */
+const wire: string[] = [];
+const recordingFetch: typeof fetch = async (input, init) => {
+  const res = await fetch(input, init);
+  wire.push(await res.clone().text());
+  return res;
+};
+
+async function connect(slug: string, mode: VersionNegotiationMode, url = `${baseUrl}/mcp/${slug}`) {
+  const client = new Client({ name: "test-client", version: "0.0.0" }, { versionNegotiation: { mode } });
+  await client.connect(new StreamableHTTPClientTransport(new URL(url), { fetch: recordingFetch }));
   return client;
 }
 
@@ -80,8 +94,61 @@ describe("gateway", () => {
     expect(await res.json()).toMatchObject({ status: "ok" });
   });
 
+  it("returns 404 for an unknown project", async () => {
+    const res = await fetch(`${baseUrl}/mcp/nope`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    expect(res.status).toBe(404);
+  });
+});
+
+describe("2026-07-28 protocol", () => {
+  it("negotiates 2026-07-28 and answers server/discover", async () => {
+    const client = await connect("shop", MODERN);
+    expect(client.getNegotiatedProtocolVersion()).toBe("2026-07-28");
+    const discovered = await client.discover();
+    expect(discovered.supportedVersions).toContain("2026-07-28");
+    expect(discovered.capabilities).toMatchObject({ tools: {} });
+    await client.close();
+  });
+
+  it("marks tools/list as privately cacheable for 30 seconds (ADR-9)", async () => {
+    const client = await connect("shop", MODERN);
+    wire.length = 0;
+    await client.listTools();
+    const listBody = wire.find((b) => b.includes('"tools"'));
+    expect(listBody).toBeDefined();
+    const payload = JSON.parse(listBody!.replace(/^(event:.*\n)?data: /m, "").trim());
+    expect(payload.result).toMatchObject({ ttlMs: 30_000, cacheScope: "private" });
+    await client.close();
+  });
+
+  it("returns tools sorted by name", async () => {
+    const client = await connect("multi", MODERN);
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name)).toEqual(["aListOrders", "getOrder", "zGetCustomer"]);
+    await client.close();
+  });
+});
+
+describe.each([
+  ["2026-07-28", MODERN],
+  ["2025 (legacy)", LEGACY],
+])("tools over %s", (_label, mode) => {
+  const connectTo = (slug: string) => connect(slug, mode);
+
+  it("speaks the expected protocol era", async () => {
+    const client = await connectTo("shop");
+    const version = client.getNegotiatedProtocolVersion();
+    if (mode === LEGACY) expect(version).toMatch(/^2025-/);
+    else expect(version).toBe("2026-07-28");
+    await client.close();
+  });
+
   it("offers the status tool while no tools are enabled", async () => {
-    const client = await connect("demo");
+    const client = await connectTo("demo");
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name)).toEqual(["gateway_status"]);
     const result = await client.callTool({ name: "gateway_status", arguments: {} });
@@ -90,7 +157,7 @@ describe("gateway", () => {
   });
 
   it("lists the project's enabled tools with their schemas", async () => {
-    const client = await connect("shop");
+    const client = await connectTo("shop");
     const { tools } = await client.listTools();
     expect(tools).toHaveLength(1);
     expect(tools[0]).toMatchObject({
@@ -102,7 +169,7 @@ describe("gateway", () => {
   });
 
   it("calls the real API and masks personal data in the response", async () => {
-    const client = await connect("shop");
+    const client = await connectTo("shop");
     const result = await client.callTool({ name: "getOrder", arguments: { orderId: "42" } });
     expect(result.isError).toBeFalsy();
     const text = (result.content as { text: string }[])[0]!.text;
@@ -116,7 +183,7 @@ describe("gateway", () => {
   });
 
   it("turns API errors and bad arguments into tool errors", async () => {
-    const client = await connect("shop");
+    const client = await connectTo("shop");
     const notFound = await client.callTool({ name: "getOrder", arguments: { orderId: "7" } });
     expect(notFound.isError).toBe(true);
     expect(JSON.stringify(notFound.content)).toContain("HTTP 404");
@@ -125,15 +192,6 @@ describe("gateway", () => {
     expect(missing.isError).toBe(true);
     expect(JSON.stringify(missing.content)).toContain("orderId");
     await client.close();
-  });
-
-  it("returns 404 for an unknown project", async () => {
-    const res = await fetch(`${baseUrl}/mcp/nope`, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
-    });
-    expect(res.status).toBe(404);
   });
 });
 
@@ -147,8 +205,7 @@ describe("production upstream rules (B-09)", () => {
     const server = app.listen(0, "127.0.0.1");
     await new Promise((r) => server.once("listening", r));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp/prod`;
-    const client = new Client({ name: "test-client", version: "0.0.0" });
-    await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+    const client = await connect("prod", MODERN, url);
     const result = await client.callTool({ name: "getOrder", arguments: { orderId: "1" } });
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result.content)).toContain("Only https");

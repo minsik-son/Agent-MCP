@@ -1,6 +1,7 @@
 import type { Express, Request, Response } from "express";
-import { createMcpExpressApp } from "@modelcontextprotocol/sdk/server/express.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { createMcpExpressApp } from "@modelcontextprotocol/express";
+import { toNodeHandler } from "@modelcontextprotocol/node";
+import { createMcpHandler } from "@modelcontextprotocol/server";
 import type { Config } from "./config.ts";
 import { buildMcpServer, GATEWAY_VERSION } from "./mcp.ts";
 import type { GatewayStore } from "./store.ts";
@@ -32,30 +33,31 @@ export function createApp(config: AppConfig, store: GatewayStore): Express {
   });
 
   // One remote MCP endpoint per project: https://<gateway>/mcp/<project-slug>
-  // Stateless Streamable HTTP: a fresh server + transport per request, so the
+  // Stateless: a fresh server per request serves 2026-07-28 clients natively
+  // and 2025-era clients through the SDK's stateless legacy fallback, so the
   // gateway scales horizontally without sticky sessions.
   app.post("/mcp/:slug", async (req: Request<{ slug: string }>, res: Response) => {
-    // TODO(week 3): verify the OAuth bearer token and load the end user's consent.
+    // TODO(PR-11): verify the OAuth bearer token and load the end user's consent.
     try {
       const project = await store.findProject(req.params.slug);
       if (!project) return jsonRpcError(res, 404, -32001, "Unknown project");
 
       const tools = await store.listEnabledTools(project.id);
-      const server = buildMcpServer(project, tools, upstream);
-      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-      res.on("close", () => {
-        void transport.close();
-        void server.close();
+      const handler = createMcpHandler(() => buildMcpServer(project, tools, upstream), {
+        legacy: "stateless",
+        onerror: (error) => console.error("[gateway] MCP handler error", error),
       });
-      await server.connect(transport);
-      await transport.handleRequest(req, res, req.body);
+      res.on("close", () => void handler.close());
+      await toNodeHandler(handler, {
+        onerror: (error) => console.error("[gateway] MCP adapter error", error),
+      })(req, res, req.body);
     } catch (error) {
       console.error("[gateway] MCP request failed", error);
       if (!res.headersSent) jsonRpcError(res, 500, -32603, "Internal server error");
     }
   });
 
-  // Stateless mode has no server-initiated stream or session to delete.
+  // No server-initiated stream or session to delete in stateless mode.
   const methodNotAllowed = (_req: Request, res: Response) => {
     jsonRpcError(res, 405, -32000, "Method not allowed.");
   };
