@@ -3,7 +3,8 @@
  * server never holds their passwords: it hands the login step to the business
  * and gets back a stable user id (`external_subject`).
  *
- * MVP connectors: `signed_handoff` (PR-09). `oidc` federation follows in PR-19.
+ * Connectors: `signed_handoff` (PR-09, identity/handoff.ts) and `oidc`
+ * federation (PR-19, identity/oidc.ts).
  */
 export type ConnectorKind = "signed_handoff" | "oidc";
 

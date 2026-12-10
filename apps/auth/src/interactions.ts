@@ -1,10 +1,10 @@
 /**
  * Login and consent screens (oidc-provider "interactions").
  *
- * PR-08 ships only a development login stub and a minimal consent page so the
- * authorization code flow can run end to end. PR-09 adds the signed handoff
- * from the business's own login, PR-19 OIDC federation, and PR-10 the real
- * consent screen with per-tool choices.
+ * Login goes to the project's identity connector: the signed handoff from the
+ * business's own login (PR-09) or OIDC federation with its hosted provider
+ * (PR-19). Without one, a development login stub (never in production).
+ * PR-10 replaces the minimal consent page with per-tool choices.
  */
 import express, { type Request, type Response, type Router } from "express";
 import type Provider from "oidc-provider";
@@ -12,8 +12,9 @@ import type { SafeFetcher } from "@agent-gate/core/net";
 import type { Envelope } from "./crypto/envelope.ts";
 import { IdentityError } from "./identity/connector.ts";
 import { interactionForToken, startHandoff, verifyHandoff } from "./identity/handoff.ts";
+import type { OidcConnector, OidcSettings } from "./identity/oidc.ts";
 import { escapeHtml, page, slugFromResource } from "./provider.ts";
-import type { AuthProject, AuthStore } from "./store.ts";
+import type { AuthProject, AuthStore, IdentityConnectorRow } from "./store.ts";
 
 /** External subject used by the development login stub. */
 export const DEV_SUBJECT = "dev-user";
@@ -24,6 +25,7 @@ interface InteractionOptions {
   issuer: string;
   envelope: Envelope;
   fetcher: SafeFetcher;
+  oidc: OidcConnector;
 }
 
 const failPage = (res: Response, status: number, message: string) =>
@@ -33,6 +35,17 @@ export function interactionRoutes(provider: Provider, store: AuthStore, opts: In
   const projectFor = async (resource: unknown): Promise<AuthProject | null> => {
     const slug = slugFromResource(String(resource ?? ""), opts.gatewayPublicUrl);
     return slug ? store.findProject(slug) : null;
+  };
+  const oidcSettings = async (projectId: string, connector: IdentityConnectorRow): Promise<OidcSettings> => {
+    const sealed = await store.getSecret(projectId, "oidc_client_secret");
+    if (!connector.oidcIssuer || !connector.oidcClientId || !sealed) {
+      throw new IdentityError("not_configured", "This project's sign-in connection is incomplete.");
+    }
+    return {
+      issuer: connector.oidcIssuer,
+      clientId: connector.oidcClientId,
+      clientSecret: opts.envelope.open(sealed, { projectId, kind: "oidc_client_secret", name: "" }),
+    };
   };
   const router = express.Router();
   const form = express.urlencoded({ extended: false, limit: "10kb" });
@@ -59,6 +72,18 @@ export function interactionRoutes(provider: Provider, store: AuthStore, opts: In
       if (connector?.kind === "signed_handoff") {
         // ADR-1 step 1: send the browser to the business's own login.
         res.redirect(303, await startHandoff(store.payloads, connector, { uid: details.uid, projectId: project.id }));
+        return;
+      }
+      if (connector?.kind === "oidc") {
+        // Send the browser to the business's identity provider.
+        try {
+          const url = await opts.oidc.start(store.payloads, await oidcSettings(project.id, connector), { uid: details.uid, projectId: project.id });
+          res.redirect(303, url);
+        } catch (e) {
+          if (!(e instanceof IdentityError)) throw e;
+          console.warn("[auth] oidc start failed", { project: project.slug, code: e.code });
+          failPage(res, 503, "This business's sign-in is not reachable right now.");
+        }
         return;
       }
       if (!opts.devLoginStub) {
@@ -154,6 +179,58 @@ export function interactionRoutes(provider: Provider, store: AuthStore, opts: In
     } catch (e) {
       if (e instanceof IdentityError) {
         console.warn("[auth] handoff rejected", { project: project.slug, code: e.code });
+        failPage(res, 400, e.message);
+        return;
+      }
+      throw e;
+    }
+  });
+
+  // OIDC step 2: the provider redirects here (one URL for all projects). Like
+  // the handoff callback, find the interaction by state and bounce the
+  // browser to /interaction/<uid>/oidc, where its cookie is checked.
+  router.get("/oidc/callback", async (req: Request, res: Response) => {
+    const query = new URLSearchParams(req.url.split("?")[1] ?? "");
+    const uid = await opts.oidc.interactionForState(store.payloads, query.get("state") ?? "");
+    if (!uid || req.url.length > 8_000) {
+      failPage(res, 400, "This sign-in link is not valid or has expired.");
+      return;
+    }
+    res.redirect(303, `/interaction/${encodeURIComponent(uid)}/oidc?${query}`);
+  });
+
+  // OIDC steps 3–4: exchange the code, check state, nonce and iss, create the end user.
+  router.get("/interaction/:uid/oidc", async (req: Request, res: Response) => {
+    let details: Awaited<ReturnType<Provider["interactionDetails"]>>;
+    try {
+      details = await provider.interactionDetails(req, res);
+    } catch {
+      failPage(res, 400, "This sign-in must finish in the same browser where it started.");
+      return;
+    }
+    if (details.prompt.name !== "login" || details.uid !== req.params.uid) {
+      failPage(res, 400, "This sign-in link is not valid.");
+      return;
+    }
+    const project = await projectFor(details.params.resource);
+    const connector = project ? await store.getConnector(project.id) : null;
+    if (!project || connector?.kind !== "oidc") {
+      failPage(res, 400, "Sign-in is not set up for this service.");
+      return;
+    }
+    try {
+      const sub = await opts.oidc.finish({
+        payloads: store.payloads,
+        settings: await oidcSettings(project.id, connector),
+        projectId: project.id,
+        interactionUid: details.uid,
+        query: new URLSearchParams(req.url.split("?")[1] ?? ""),
+      });
+      const accountId = await store.upsertEndUser(project.id, sub);
+      await provider.interactionFinished(req, res, { login: { accountId } }, { mergeWithLastSubmission: false });
+    } catch (e) {
+      if (e instanceof IdentityError) {
+        console.warn("[auth] oidc sign-in rejected", { project: project.slug, code: e.code });
         failPage(res, 400, e.message);
         return;
       }

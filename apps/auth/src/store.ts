@@ -27,6 +27,8 @@ export interface IdentityConnectorRow {
   connectUrl: string | null;
   handoffAlg: "HS256" | "ES256" | null;
   handoffJwksUrl: string | null;
+  oidcIssuer: string | null;
+  oidcClientId: string | null;
 }
 
 export type SecretKind = "handoff_hs256" | "oidc_client_secret" | "upstream_header";
@@ -162,7 +164,7 @@ export class SupabaseAuthStore implements AuthStore {
   async getConnector(projectId: string) {
     const { data, error } = await this.db
       .from("project_identity_connectors")
-      .select("project_id, kind, connect_url, handoff_alg, handoff_jwks_url")
+      .select("project_id, kind, connect_url, handoff_alg, handoff_jwks_url, oidc_issuer, oidc_client_id")
       .eq("project_id", projectId)
       .maybeSingle();
     if (error) throw error;
@@ -173,6 +175,8 @@ export class SupabaseAuthStore implements AuthStore {
           connectUrl: data.connect_url as string | null,
           handoffAlg: data.handoff_alg as IdentityConnectorRow["handoffAlg"],
           handoffJwksUrl: data.handoff_jwks_url as string | null,
+          oidcIssuer: data.oidc_issuer as string | null,
+          oidcClientId: data.oidc_client_id as string | null,
         }
       : null;
   }
@@ -184,6 +188,8 @@ export class SupabaseAuthStore implements AuthStore {
       connect_url: row.connectUrl,
       handoff_alg: row.handoffAlg,
       handoff_jwks_url: row.handoffJwksUrl,
+      oidc_issuer: row.oidcIssuer,
+      oidc_client_id: row.oidcClientId,
       updated_at: new Date().toISOString(),
     });
     if (error) throw error;
