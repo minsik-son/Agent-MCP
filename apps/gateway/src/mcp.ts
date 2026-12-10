@@ -1,5 +1,8 @@
 import { Server, type CallToolResult, type Tool } from "@modelcontextprotocol/server";
 import { buildUpstreamRequest, toAgentTool, ToolInputError } from "@agent-gate/core";
+import { randomUUID } from "node:crypto";
+import type { MaskCounts } from "@agent-gate/core";
+import { safeToolName, type AuditReason, type AuditStatus } from "./audit.ts";
 import type { GatewayProject, GatewayToolRow } from "./store.ts";
 import { callUpstream, UpstreamError, type UpstreamOptions } from "./upstream.ts";
 
@@ -38,7 +41,24 @@ export interface Caller {
   /** end_users.external_subject: fills subject-bound arguments (ADR-14). */
   subject: string;
   /** Headers proving who the call is for (ADR-2); they override any header the request already has. */
-  credentials(tool: GatewayToolRow): Promise<Record<string, string>>;
+  credentials(tool: GatewayToolRow, requestId: string): Promise<Record<string, string>>;
+  /** Queues one audit row for a tool call (ADR-13). Never pass values: codes and counts only. */
+  audit(entry: CallAudit): void;
+}
+
+/** What a tool call adds to an audit row; the app fills in project, consent, user and client. */
+export interface CallAudit {
+  requestId: string;
+  toolId: string | null;
+  toolName: string;
+  access: "read" | "write" | null;
+  status: AuditStatus;
+  reason: AuditReason | null;
+  httpStatus: number | null;
+  latencyMs: number;
+  upstreamMs: number | null;
+  responseBytes: number | null;
+  maskedCounts: MaskCounts;
 }
 
 export function buildMcpServer(
@@ -73,43 +93,75 @@ export function buildMcpServer(
 
   server.setRequestHandler("tools/call", async (req): Promise<CallToolResult> => {
     const { name, arguments: args = {} } = req.params;
+    const requestId = randomUUID();
+    const started = performance.now();
+    const tool = byName.get(name);
+
+    // D-3 step 12: exactly one audit row per call, whatever the outcome.
+    const finish = (
+      result: CallToolResult,
+      status: AuditStatus,
+      reason: AuditReason | null,
+      extra: Partial<Pick<CallAudit, "httpStatus" | "upstreamMs" | "responseBytes" | "maskedCounts">> = {},
+    ): CallToolResult => {
+      caller.audit({
+        requestId,
+        toolId: tool?.id ?? null,
+        toolName: tool?.name ?? safeToolName(name),
+        access: tool?.access ?? (name === STATUS_TOOL ? "read" : null),
+        status,
+        reason,
+        httpStatus: extra.httpStatus ?? null,
+        latencyMs: Math.round(performance.now() - started),
+        upstreamMs: extra.upstreamMs ?? null,
+        responseBytes: extra.responseBytes ?? null,
+        maskedCounts: extra.maskedCounts ?? {},
+      });
+      return result;
+    };
 
     if (name === STATUS_TOOL && tools.length === 0) {
-      return {
-        content: [
-          { type: "text", text: JSON.stringify({ project: project.slug, status: "ok", version: GATEWAY_VERSION }) },
-        ],
-      };
+      return finish(
+        { content: [{ type: "text", text: JSON.stringify({ project: project.slug, status: "ok", version: GATEWAY_VERSION }) }] },
+        "ok",
+        null,
+      );
     }
 
-    const tool = byName.get(name);
     if (!tool) {
       // D-3 step 5: a tool the project has but this user did not allow is a tool error, not a call.
-      // TODO(PR-14): audit as denied (tool_not_granted).
-      if (project.tools.some((t) => t.name === name)) return errorResult(`You have not allowed this assistant to use "${name}".`);
-      return errorResult(`Unknown tool "${name}".`);
+      if (project.tools.some((t) => t.name === name)) {
+        return finish(errorResult(`You have not allowed this assistant to use "${name}".`), "denied", "tool_not_granted");
+      }
+      return finish(errorResult(`Unknown tool "${safeToolName(name)}".`), "denied", "unknown_tool");
     }
-    if (!project.upstreamBaseUrl) return errorResult("This project has no API base URL configured yet.");
+    if (!project.upstreamBaseUrl) return finish(errorResult("This project has no API base URL configured yet."), "error", "no_base_url");
 
     try {
       const request = buildUpstreamRequest(project.upstreamBaseUrl, tool, args, { subject: caller.subject });
       let credentials: Record<string, string>;
       try {
-        credentials = await caller.credentials(tool);
+        credentials = await caller.credentials(tool, requestId);
       } catch (e) {
-        console.error("[gateway] could not prepare credentials", { project: project.slug, error: (e as Error).message });
-        return errorResult("The gateway could not prepare the request to the API.");
+        console.error("[gateway] could not prepare credentials", { project: project.slug, error: (e as Error).name });
+        return finish(errorResult("The gateway could not prepare the request to the API."), "error", "credentials_failed");
       }
       Object.assign(request.headers, credentials);
       const result = await callUpstream(request, upstream, { policy: project.maskingPolicy, tool: tool.name });
-      // TODO(PR-14): write an audit_logs row (status, latency, result.masked counts).
-      if (!result.ok) return errorResult(upstreamErrorText(result.status, result.body));
+      const extra = {
+        httpStatus: result.status,
+        upstreamMs: result.upstreamMs,
+        responseBytes: result.responseBytes,
+        maskedCounts: result.masked,
+      };
+      if (!result.ok) return finish(errorResult(upstreamErrorText(result.status, result.body)), "error", "upstream_http_error", extra);
       const text = typeof result.body === "string" ? result.body : JSON.stringify(result.body, null, 2);
-      return { content: [{ type: "text", text }] };
+      return finish({ content: [{ type: "text", text }] }, "ok", null, extra);
     } catch (e) {
-      if (e instanceof ToolInputError || e instanceof UpstreamError) return errorResult(e.message);
-      console.error("[gateway] tool call failed", e);
-      return errorResult("The tool call failed inside the gateway.");
+      if (e instanceof ToolInputError) return finish(errorResult(e.message), "error", "invalid_arguments");
+      if (e instanceof UpstreamError) return finish(errorResult(e.message), "error", e.code, { httpStatus: e.httpStatus });
+      console.error("[gateway] tool call failed", { project: project.slug, error: (e as Error).name });
+      return finish(errorResult("The tool call failed inside the gateway."), "error", "internal_error");
     }
   });
 

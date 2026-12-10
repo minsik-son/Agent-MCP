@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { EMPTY_POLICY, parseMaskingPolicy, type BoundParam, type MaskingPolicy, type OperationBinding } from "@agent-gate/core";
 import type { SealedSecret } from "@agent-gate/core/crypto";
+import type { AuditRecord, AuditSink } from "./audit.ts";
 import type { Config } from "./config.ts";
 
 export interface GatewayToolRow {
@@ -46,7 +47,7 @@ export interface GatewayConsent {
 /**
  * The gateway's only reads (B-08): one RPC each, cached by the caller.
  */
-export interface GatewayStore {
+export interface GatewayStore extends AuditSink {
   loadProject(slug: string): Promise<GatewayProject | null>;
   loadConsent(consentId: string): Promise<GatewayConsent | null>;
   /** Encrypted static headers for assertion_header mode. */
@@ -151,6 +152,31 @@ export class SupabaseStore implements GatewayStore {
     }));
   }
 
+  /** ADR-13: one RPC per batch. */
+  async insertAudit(rows: AuditRecord[]): Promise<void> {
+    const { error } = await this.db.rpc("audit_insert_batch", {
+      p_rows: rows.map((r) => ({
+        created_at: r.createdAt,
+        project_id: r.projectId,
+        consent_id: r.consentId,
+        end_user_id: r.endUserId,
+        client_id: r.clientId,
+        tool_id: r.toolId,
+        tool_name: r.toolName,
+        access: r.access,
+        status: r.status,
+        reason: r.reason,
+        http_status: r.httpStatus,
+        latency_ms: r.latencyMs,
+        upstream_ms: r.upstreamMs,
+        response_bytes: r.responseBytes,
+        masked_counts: r.maskedCounts,
+        request_id: r.requestId,
+      })),
+    });
+    if (error) throw error;
+  }
+
   async loadConsent(consentId: string): Promise<GatewayConsent | null> {
     if (!UUID.test(consentId)) return null;
     const { data, error } = await this.db.rpc("gateway_load_consent", { p_consent_id: consentId });
@@ -175,6 +201,7 @@ export class InMemoryStore implements GatewayStore {
   readonly consents = new Map<string, GatewayConsent & { status: "active" | "revoked" }>();
   readonly reads = { project: 0, consent: 0, headers: 0 };
   readonly headers = new Map<string, SealedHeader[]>();
+  readonly audit: AuditRecord[] = [];
 
   constructor(projects: Omit<GatewayProject, "tools">[], tools: Record<string, GatewayToolRow[]> = {}) {
     this.projects = projects.map((p) => ({ ...p, tools: [...(tools[p.id] ?? [])].sort((a, b) => a.name.localeCompare(b.name)) }));
@@ -196,6 +223,10 @@ export class InMemoryStore implements GatewayStore {
   async loadUpstreamHeaders(projectId: string) {
     this.reads.headers++;
     return this.headers.get(projectId) ?? [];
+  }
+
+  async insertAudit(rows: AuditRecord[]) {
+    this.audit.push(...rows);
   }
 }
 

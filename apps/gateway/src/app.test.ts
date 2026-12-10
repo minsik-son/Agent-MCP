@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client, StreamableHTTPClientTransport, type VersionNegotiationMode } from "@modelcontextprotocol/client";
 import { Envelope } from "@agent-gate/core/crypto";
 import { createApp, type AppConfig } from "./app.ts";
+import { AuditQueue } from "./audit.ts";
 import { InMemoryStore, type GatewayToolRow } from "./store.ts";
 import { createTestAuthority, TEST_GATEWAY, TEST_ISSUER, type TestAuthority } from "./testing.ts";
 
@@ -297,6 +298,65 @@ describe("PII masking v2 (PR-13)", () => {
     expect(text).not.toContain("604-555-1234");
     expect(text).not.toContain("shipped");
     await client.close();
+    await close(server);
+  });
+});
+
+describe("audit log (PR-14)", () => {
+  const rowsFor = (consentId: string) => store.audit.filter((r) => r.consentId === consentId);
+  const waitForRows = async (consentId: string, n: number) => {
+    for (let i = 0; i < 40 && rowsFor(consentId).length < n; i++) await new Promise((r) => setTimeout(r, 50));
+  };
+
+  it("writes one row per call within 2 seconds, for ok, denied and error, without values", async () => {
+    const { token, consentId, endUserId } = await authority.grant(store, "multi", { toolNames: ["getOrder"] });
+    const client = new Client({ name: "test-client", version: "0.0.0" }, { versionNegotiation: { mode: MODERN } });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp/multi`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }),
+    );
+    const started = Date.now();
+    await client.callTool({ name: "getOrder", arguments: { orderId: "42" } });
+    await client.callTool({ name: "aListOrders", arguments: { orderId: "42" } });
+    await client.callTool({ name: "getOrder", arguments: { orderId: "7" } });
+    await client.callTool({ name: "getOrder", arguments: {} });
+    await waitForRows(consentId, 4);
+    expect(Date.now() - started).toBeLessThan(2000);
+    await client.close();
+
+    const mine = rowsFor(consentId);
+    const rows = mine.map(({ status, reason, toolName, httpStatus, maskedCounts }) => ({ status, reason, toolName, httpStatus, maskedCounts }));
+    expect(rows).toEqual([
+      { status: "ok", reason: null, toolName: "getOrder", httpStatus: 200, maskedCounts: { email: 1, phone: 1 } },
+      { status: "denied", reason: "tool_not_granted", toolName: "aListOrders", httpStatus: null, maskedCounts: {} },
+      { status: "error", reason: "upstream_http_error", toolName: "getOrder", httpStatus: 404, maskedCounts: {} },
+      { status: "error", reason: "invalid_arguments", toolName: "getOrder", httpStatus: null, maskedCounts: {} },
+    ]);
+    for (const r of mine) {
+      expect(r).toMatchObject({ projectId: "p4", consentId, endUserId, clientId: expect.any(String) });
+      expect(r.requestId).toMatch(/^[0-9a-f-]{36}$/);
+    }
+    // No argument values, response values or API error text anywhere in a row.
+    const all = JSON.stringify(mine);
+    for (const value of ["42", "jane@example.com", "604-555-1234", "shipped", "not found"]) expect(all).not.toContain(`"${value}"`);
+    expect(all).not.toContain("jane@example.com");
+    expect(all).not.toContain("not found");
+  });
+
+  it("refuses calls with 503 while the audit queue is full", async () => {
+    const fullStore = new InMemoryStore([{ id: "p7", slug: "busy", name: "Busy Shop", upstreamBaseUrl: null }], {});
+    const audit = new AuditQueue({ sink: { insertAudit: () => new Promise(() => {}) }, maxQueue: 1 });
+    audit.push({ ...store.audit.at(-1)!, projectId: "p7" });
+    const app = createApp(config, fullStore, { jwks: authority.jwks, audit });
+    const server = app.listen(0, "127.0.0.1");
+    await new Promise((r) => server.once("listening", r));
+    const { token } = await authority.grant(fullStore, "busy");
+    const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp/busy`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    expect(res.status).toBe(503);
+    expect(res.headers.get("retry-after")).toBe("5");
     await close(server);
   });
 });
