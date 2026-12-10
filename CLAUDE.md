@@ -1,5 +1,7 @@
 # Agent Gate — 작업 가이드
 
+- **설계 기준은 `docs/architecture.md`** 입니다. 새 작업은 그 문서 G절의 PR 순서와 완료 기준을 따르고, H절(하지 말 것)을 어기는 제안은 문서를 먼저 고치기 전에는 받아들이지 않습니다.
+
 - 모노레포: pnpm workspace (`apps/web`, `apps/gateway`, `packages/core`). Node 22.
 - 변경 후 `pnpm typecheck && pnpm lint && pnpm test && pnpm build` 가 통과해야 합니다.
 - `apps/web` 은 Next.js 16 입니다. 학습 데이터와 API가 다를 수 있으니 `apps/web/AGENTS.md` 와

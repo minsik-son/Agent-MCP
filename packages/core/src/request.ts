@@ -2,6 +2,7 @@
  * Turns an MCP tool call (tool + arguments) back into the HTTP request
  * described by the OpenAPI operation.
  */
+import { isForbiddenHeader } from "./headers.ts";
 import type { OperationBinding } from "./openapi.ts";
 
 export class ToolInputError extends Error {}
@@ -19,21 +20,6 @@ export interface UpstreamRequest {
   body?: string;
 }
 
-/**
- * Headers an agent must never control: credentials are attached by the gateway
- * (week 3), and transport headers are owned by the HTTP client.
- */
-const BLOCKED_HEADERS = new Set([
-  "authorization",
-  "cookie",
-  "host",
-  "content-length",
-  "connection",
-  "transfer-encoding",
-  "proxy-authorization",
-  "x-forwarded-for",
-  "x-forwarded-host",
-]);
 
 function scalar(value: unknown): string {
   if (typeof value === "string") return value;
@@ -67,7 +53,8 @@ export function buildUpstreamRequest(
         for (const v of Array.isArray(value) ? value : [value]) query.append(p.name, scalar(v));
         break;
       case "header":
-        if (!BLOCKED_HEADERS.has(p.name.toLowerCase())) headers[p.name.toLowerCase()] = scalar(value);
+        // Defence in depth: the converter already drops these parameters.
+        if (!isForbiddenHeader(p.name)) headers[p.name.toLowerCase()] = scalar(value);
         break;
     }
   }

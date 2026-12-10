@@ -35,6 +35,18 @@ describe("buildUpstreamRequest", () => {
     expect(req.headers["x-locale"]).toBe("en-CA");
   });
 
+  it.each(["X-Forwarded-Proto", "Forwarded", "X-Real-IP", "Agent-Gate-Assertion", "Cookie", "Proxy-Authorization", "TE"])(
+    "never forwards the %s header",
+    (name) => {
+      const req = buildUpstreamRequest(
+        "https://api.example.com",
+        { method: "GET", path: "/x", binding: { params: [{ arg: "h", name, in: "header", required: false }] } },
+        { h: "evil" },
+      );
+      expect(Object.keys(req.headers)).toEqual(["accept"]);
+    },
+  );
+
   it("rejects missing required arguments", () => {
     expect(() => buildUpstreamRequest("https://api.example.com", getOrder, {})).toThrow(ToolInputError);
   });

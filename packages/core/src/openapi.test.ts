@@ -88,3 +88,66 @@ describe("generateTools", () => {
     expect(warnings.some((w) => w.includes('cookie parameter "session"'))).toBe(true);
   });
 });
+
+describe("forbidden header parameters (B-12)", () => {
+  it("does not turn gateway-owned headers into tool arguments", () => {
+    const { tools, warnings } = generateTools({
+      openapi: "3.0.3",
+      paths: {
+        "/x": {
+          get: {
+            operationId: "x",
+            parameters: [
+              { name: "X-Forwarded-Proto", in: "header", schema: { type: "string" } },
+              { name: "Authorization", in: "header", schema: { type: "string" } },
+              { name: "Agent-Gate-Assertion", in: "header", schema: { type: "string" } },
+              { name: "X-Locale", in: "header", schema: { type: "string" } },
+            ],
+          },
+        },
+      },
+    });
+    expect(Object.keys(tools[0]!.inputSchema.properties as object)).toEqual(["X-Locale"]);
+    expect(warnings.filter((w) => w.includes("set by the gateway"))).toHaveLength(3);
+  });
+});
+
+describe("size limits (B-04)", () => {
+  // 12 levels deep, 4 branches per level: fully inlined this is tens of MB.
+  function explodingSpec(): Record<string, unknown> {
+    const schemas: Record<string, unknown> = { L12: { type: "string" } };
+    for (let i = 11; i >= 0; i--) {
+      schemas[`L${i}`] = {
+        type: "object",
+        properties: Object.fromEntries([0, 1, 2, 3].map((b) => [`p${b}`, { $ref: `#/components/schemas/L${i + 1}` }])),
+      };
+    }
+    return {
+      openapi: "3.0.3",
+      paths: {
+        "/x": {
+          post: {
+            operationId: "explode",
+            requestBody: { content: { "application/json": { schema: { $ref: "#/components/schemas/L0" } } } },
+          },
+        },
+      },
+      components: { schemas },
+    };
+  }
+
+  it("caps schema expansion per tool", () => {
+    const t = performance.now();
+    const { tools, warnings } = generateTools(explodingSpec());
+    expect(performance.now() - t).toBeLessThan(100);
+    expect(JSON.stringify(tools[0]!.inputSchema).length).toBeLessThanOrEqual(64 * 1024);
+    expect(warnings.some((w) => w.includes("POST /x"))).toBe(true);
+  });
+
+  it("rejects specs with more than 200 operations", () => {
+    const paths = Object.fromEntries(
+      Array.from({ length: 201 }, (_, i) => [`/r${i}`, { get: { responses: {} } }]),
+    );
+    expect(() => generateTools({ openapi: "3.0.3", paths })).toThrow(SpecError);
+  });
+});

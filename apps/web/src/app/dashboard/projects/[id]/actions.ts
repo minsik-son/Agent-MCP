@@ -24,12 +24,14 @@ export async function uploadSpec(projectId: string, _prev: UploadState, formData
   }
 
   let spec: ReturnType<typeof parseSpec>;
+  let generated: ReturnType<typeof generateTools>;
   try {
     spec = parseSpec(source);
+    generated = generateTools(spec.doc);
   } catch (e) {
     return { error: e instanceof SpecError ? e.message : "Could not read the spec." };
   }
-  const { tools, warnings } = generateTools(spec.doc);
+  const { tools, warnings } = generated;
   if (tools.length === 0) return { error: "No API operations were found in this spec." };
 
   const { supabase } = await requireUser();

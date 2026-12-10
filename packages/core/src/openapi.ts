@@ -7,6 +7,7 @@
  * each argument goes so the gateway can rebuild the HTTP request.
  */
 import { parse as parseYaml } from "yaml";
+import { isForbiddenHeader } from "./headers.ts";
 import type { ToolAccess } from "./types.ts";
 
 export const HTTP_METHODS = ["get", "post", "put", "patch", "delete"] as const;
@@ -52,6 +53,10 @@ export interface ParsedSpec {
 export class SpecError extends Error {}
 
 export const MAX_SPEC_BYTES = 2 * 1024 * 1024;
+/** Limits that keep a small spec from expanding into a huge schema (B-04). */
+export const MAX_TOOLS_PER_SPEC = 200;
+export const MAX_SCHEMA_NODES_PER_TOOL = 2000;
+export const MAX_SCHEMA_BYTES_PER_TOOL = 64 * 1024;
 
 /** Parses an OpenAPI document from JSON or YAML text and checks it is OpenAPI 3.x. */
 export function parseSpec(source: string): ParsedSpec {
@@ -109,6 +114,17 @@ export function generateTools(doc: Record<string, unknown>): { tools: GeneratedT
   const resolver = new RefResolver(doc, warnings);
   const paths = isObject(doc.paths) ? doc.paths : {};
 
+  let operationCount = 0;
+  for (const rawItem of Object.values(paths)) {
+    const item = resolver.resolve(rawItem);
+    if (isObject(item)) operationCount += HTTP_METHODS.filter((m) => isObject(item[m])).length;
+  }
+  if (operationCount > MAX_TOOLS_PER_SPEC) {
+    throw new SpecError(
+      `The spec has ${operationCount} operations; the limit is ${MAX_TOOLS_PER_SPEC}. Split it into smaller specs.`,
+    );
+  }
+
   for (const [path, rawItem] of Object.entries(paths)) {
     const item = resolver.resolve(rawItem);
     if (!isObject(item)) continue;
@@ -118,6 +134,7 @@ export function generateTools(doc: Record<string, unknown>): { tools: GeneratedT
       const op = resolver.resolve(item[method]);
       if (!isObject(op)) continue;
       const label = `${method.toUpperCase()} ${path}`;
+      resolver.startTool(label);
 
       const name = uniqueName(toolName(op.operationId, method, path), usedNames);
       const params = mergeParams(sharedParams, Array.isArray(op.parameters) ? op.parameters : [], resolver);
@@ -129,6 +146,10 @@ export function generateTools(doc: Record<string, unknown>): { tools: GeneratedT
       for (const p of params) {
         if (p.in === "cookie") {
           warnings.push(`${label}: cookie parameter "${p.name}" is skipped.`);
+          continue;
+        }
+        if (p.in === "header" && isForbiddenHeader(p.name)) {
+          warnings.push(`${label}: header "${p.name}" is set by the gateway and was not exposed to agents.`);
           continue;
         }
         const arg = properties[p.name] ? `${p.in}_${p.name}` : p.name;
@@ -154,8 +175,17 @@ export function generateTools(doc: Record<string, unknown>): { tools: GeneratedT
         }
       }
 
-      const inputSchema: JsonSchema = { type: "object", properties };
+      let inputSchema: JsonSchema = { type: "object", properties };
       if (required.length) inputSchema.required = required;
+      if (JSON.stringify(inputSchema).length > MAX_SCHEMA_BYTES_PER_TOOL) {
+        // Keep the argument names but drop their detailed schemas.
+        warnings.push(`${label}: the input schema is too large and was simplified.`);
+        inputSchema = {
+          type: "object",
+          properties: Object.fromEntries(Object.keys(properties).map((k) => [k, {}])),
+          ...(required.length ? { required } : {}),
+        };
+      }
 
       tools.push({
         name,
@@ -242,6 +272,16 @@ function withDescription(schema: JsonSchema, description?: string): JsonSchema {
 class RefResolver {
   private readonly root: Record<string, unknown>;
   private readonly warnings: string[];
+  private nodes = 0;
+  private label = "";
+  private overBudget = false;
+
+  /** Resets the per-tool node budget. */
+  startTool(label: string) {
+    this.nodes = 0;
+    this.label = label;
+    this.overBudget = false;
+  }
 
   constructor(root: Record<string, unknown>, warnings: string[]) {
     this.root = root;
@@ -264,6 +304,13 @@ class RefResolver {
 
   private inline(value: unknown, stack: string[], depth: number): unknown {
     if (depth > 32) return {};
+    if (typeof value === "object" && value !== null && ++this.nodes > MAX_SCHEMA_NODES_PER_TOOL) {
+      if (!this.overBudget) {
+        this.overBudget = true;
+        this.warnings.push(`${this.label}: the schema is too large; deep parts were simplified.`);
+      }
+      return {};
+    }
     if (Array.isArray(value)) return value.map((v) => this.inline(v, stack, depth + 1));
     if (!isObject(value)) return value;
     if (typeof value.$ref === "string") {
