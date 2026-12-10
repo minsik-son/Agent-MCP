@@ -11,7 +11,7 @@ const METHOD_COLORS: Record<string, string> = {
 
 export function ToolList({ projectId, tools }: { projectId: string; tools: ToolRow[] }) {
   const enabledCount = tools.filter((t) => t.enabled).length;
-  const hasDisabledRead = tools.some((t) => t.access === "read" && !t.enabled);
+  const hasDisabledRead = tools.some((t) => t.access === "read" && !t.enabled && !t.needs_review);
 
   return (
     <div>
@@ -38,6 +38,14 @@ export function ToolList({ projectId, tools }: { projectId: string; tools: ToolR
                   {t.method}
                 </span>
                 <span className="font-mono text-xs text-stone-500">{t.path}</span>
+                {t.needs_review && (
+                  <span
+                    className="rounded-full bg-red-50 px-2 py-0.5 text-xs text-red-800"
+                    title="The endpoint or parameters changed in the latest spec. Check it before turning it back on."
+                  >
+                    needs review
+                  </span>
+                )}
                 {t.access === "write" && (
                   <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-800">changes data</span>
                 )}

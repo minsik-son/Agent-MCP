@@ -30,6 +30,12 @@ export interface OperationBinding {
 }
 
 export interface GeneratedTool {
+  /**
+   * Stable identity across uploads (B-07): `op:<operationId>`, or
+   * `METHOD /path` when the operation has no (unique) operationId. The display
+   * name may change; the database matches tools on this key.
+   */
+  operationKey: string;
   name: string;
   description: string | null;
   method: HttpMethod;
@@ -111,6 +117,7 @@ export function generateTools(doc: Record<string, unknown>): { tools: GeneratedT
   const warnings: string[] = [];
   const tools: GeneratedTool[] = [];
   const usedNames = new Set<string>();
+  const usedKeys = new Set<string>();
   const resolver = new RefResolver(doc, warnings);
   const paths = isObject(doc.paths) ? doc.paths : {};
 
@@ -137,6 +144,7 @@ export function generateTools(doc: Record<string, unknown>): { tools: GeneratedT
       resolver.startTool(label);
 
       const name = uniqueName(toolName(op.operationId, method, path), usedNames);
+      const operationKey = operationKeyFor(op.operationId, label, usedKeys, warnings);
       const params = mergeParams(sharedParams, Array.isArray(op.parameters) ? op.parameters : [], resolver);
 
       const properties: Record<string, JsonSchema> = {};
@@ -188,6 +196,7 @@ export function generateTools(doc: Record<string, unknown>): { tools: GeneratedT
       }
 
       tools.push({
+        operationKey,
         name,
         description: describe(op),
         method: method.toUpperCase() as HttpMethod,
@@ -249,6 +258,20 @@ function toolName(operationId: unknown, method: string, path: string): string {
     .replace(/_+/g, "_")
     .replace(/^_|_$/g, "");
   return (clean || method).slice(0, 60);
+}
+
+export const MAX_OPERATION_KEY_LENGTH = 300;
+
+function operationKeyFor(operationId: unknown, label: string, used: Set<string>, warnings: string[]): string {
+  const id = typeof operationId === "string" ? operationId.trim() : "";
+  let key = id ? `op:${id}` : label;
+  if (id && used.has(key)) {
+    warnings.push(`${label}: operationId "${id}" is used more than once; this operation is tracked by its method and path.`);
+    key = label;
+  }
+  if (key.length > MAX_OPERATION_KEY_LENGTH) key = label.slice(0, MAX_OPERATION_KEY_LENGTH);
+  used.add(key);
+  return key;
 }
 
 function uniqueName(name: string, used: Set<string>): string {

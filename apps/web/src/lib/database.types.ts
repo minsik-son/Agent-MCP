@@ -33,6 +33,8 @@ export interface ToolRow {
   access: "read" | "write";
   sensitivity: "low" | "medium" | "high";
   enabled: boolean;
+  /** Set when a re-uploaded spec changed the tool's endpoint or parameters (B-07). */
+  needs_review: boolean;
 }
 
 export interface ApiSpecRow {

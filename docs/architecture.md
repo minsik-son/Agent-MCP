@@ -1150,3 +1150,7 @@ PR #2는 그대로 머지하지 않는다. 아래 4건을 같은 브랜치에 �
   - PR-19(OIDC federation 커넥터)를 MVP에 포함하고 PR-16 **앞**으로 옮긴다. PR-09의 signed handoff는 같은 커넥터 인터페이스와 비밀 저장을 만드는 기반으로 그대로 두되, 데모의 기본 로그인 경로는 OIDC다.
   - PR-16 데모 앱은 OIDC로 로그인한다(개발용 IdP 테넌트 하나: Auth0 또는 Clerk 무료 개발 환경, CI에서는 로컬 Keycloak 등 테스트 IdP).
   - 최종 MVP 순서: PR-03 → PR-04 → PR-05 → PR-06 → PR-07 → PR-08 → PR-09 → **PR-19** → PR-10 → PR-11 → PR-12 → PR-13 → PR-14 → PR-15 → **PR-21** → PR-16 → PR-17 → PR-18.
+
+## 구현 메모
+
+- **PR-06 (2026-12-10)**: `security_hash`·`text_hash`는 `packages/core`가 아니라 DB 함수(`tool_security_hash`, `tool_text_hash`)가 `apply_spec()` 안에서 계산한다. RPC는 API로 직접 호출할 수 있으므로 호출자가 보낸 해시를 믿지 않기 위해서다. core는 `operationKey`(`op:<operationId>`, 없거나 중복이면 `METHOD /path`)만 만든다. PR-06 이전 행은 `METHOD /path`로 채워지고, 첫 업로드 때 이름으로 한 번 이어 붙는다(동작이 같으면 켜짐 유지, 다르면 꺼짐+재검토).

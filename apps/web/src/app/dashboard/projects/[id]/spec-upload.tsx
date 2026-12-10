@@ -35,6 +35,12 @@ export function SpecUpload({ projectId, hasSpec }: { projectId: string; hasSpec:
           <p>
             {state.total} tools ready ({state.added} new{state.removed ? `, ${state.removed} removed` : ""}).
           </p>
+          {state.needsReview > 0 && (
+            <p className="mt-1 text-amber-800">
+              {state.needsReview} {state.needsReview === 1 ? "tool was" : "tools were"} turned off because the
+              endpoint or parameters changed. Review and turn {state.needsReview === 1 ? "it" : "them"} back on below.
+            </p>
+          )}
           {state.warnings.length > 0 && (
             <ul className="mt-2 list-disc pl-5 text-amber-800">
               {state.warnings.slice(0, 5).map((w) => (

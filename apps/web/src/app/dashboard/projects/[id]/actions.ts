@@ -7,13 +7,29 @@ import { requireUser } from "@/lib/auth";
 
 export type UploadState =
   | { error: string }
-  | { ok: true; total: number; added: number; removed: number; warnings: string[] }
+  | {
+      ok: true;
+      total: number;
+      added: number;
+      removed: number;
+      /** Tools switched off because their method, path or parameters changed (B-07). */
+      needsReview: number;
+      warnings: string[];
+    }
   | undefined;
 
+const applySpecResult = z.object({
+  total: z.number(),
+  added: z.number(),
+  removed: z.number(),
+  needs_review: z.number(),
+});
+
 /**
- * Parses an uploaded OpenAPI spec, stores it as a new version and syncs the
- * project's tools: new operations are added switched off, removed operations
- * are deleted, and existing tools keep their on/off setting.
+ * Parses an uploaded OpenAPI spec and applies it in one database transaction
+ * (`apply_spec`, B-16): a new spec version is stored, new operations are added
+ * switched off, removed operations are deleted, and a tool whose operation
+ * changed is switched off until someone reviews it (B-07).
  */
 export async function uploadSpec(projectId: string, _prev: UploadState, formData: FormData): Promise<UploadState> {
   const file = formData.get("file");
@@ -35,88 +51,68 @@ export async function uploadSpec(projectId: string, _prev: UploadState, formData
   if (tools.length === 0) return { error: "No API operations were found in this spec." };
 
   const { supabase } = await requireUser();
-
-  // RLS limits this to projects the user owns.
-  const { data: project } = await supabase
-    .from("projects")
-    .select("id, upstream_base_url")
-    .eq("id", projectId)
-    .maybeSingle();
-  if (!project) return { error: "Project not found." };
-
-  const { data: latest } = await supabase
-    .from("api_specs")
-    .select("version")
-    .eq("project_id", projectId)
-    .order("version", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  const { data: specRow, error: specError } = await supabase
-    .from("api_specs")
-    .insert({
-      project_id: projectId,
-      version: (latest?.version ?? 0) + 1,
+  const { data, error } = await supabase.rpc("apply_spec", {
+    p_project_id: projectId,
+    p_spec: {
       source_format: spec.format,
       source,
       title: spec.title,
       spec_version: spec.specVersion,
       warnings,
-    })
-    .select("id")
-    .single();
-  if (specError) return { error: `Could not save the spec: ${specError.message}` };
-
-  const { data: existing } = await supabase.from("tools").select("name, enabled").eq("project_id", projectId);
-  const wasEnabled = new Map((existing ?? []).map((t) => [t.name as string, t.enabled as boolean]));
-  const newNames = new Set(tools.map((t) => t.name));
-
-  const { error: upsertError } = await supabase.from("tools").upsert(
-    tools.map((t) => ({
-      project_id: projectId,
-      spec_id: specRow.id,
+      server_url: spec.serverUrl,
+    },
+    p_tools: tools.map((t) => ({
+      operation_key: t.operationKey,
       name: t.name,
       description: t.description,
       method: t.method,
       path: t.path,
       input_schema: t.inputSchema,
-      binding: t.binding,
       access: t.access,
-      enabled: wasEnabled.get(t.name) ?? false,
+      binding: t.binding,
     })),
-    { onConflict: "project_id,name" },
-  );
-  if (upsertError) return { error: `Could not save the tools: ${upsertError.message}` };
-
-  const removedNames = [...wasEnabled.keys()].filter((n) => !newNames.has(n));
-  if (removedNames.length) {
-    await supabase.from("tools").delete().eq("project_id", projectId).in("name", removedNames);
+  });
+  if (error) {
+    if (error.code === "42501") return { error: "Project not found." };
+    console.error("[web] apply_spec failed", error.code, error.message);
+    return { error: "Could not save the spec. Nothing was changed." };
   }
-
-  if (!project.upstream_base_url && spec.serverUrl) {
-    await supabase.from("projects").update({ upstream_base_url: spec.serverUrl }).eq("id", projectId);
-  }
+  const result = applySpecResult.parse(data);
 
   revalidatePath(`/dashboard/projects/${projectId}`);
   return {
     ok: true,
-    total: tools.length,
-    added: tools.filter((t) => !wasEnabled.has(t.name)).length,
-    removed: removedNames.length,
+    total: result.total,
+    added: result.added,
+    removed: result.removed,
+    needsReview: result.needs_review,
     warnings,
   };
 }
 
+/** Turning a tool on counts as reviewing it, which clears a needs-review flag. */
 export async function setToolEnabled(projectId: string, toolId: string, enabled: boolean) {
   const { supabase } = await requireUser();
-  await supabase.from("tools").update({ enabled }).eq("id", toolId).eq("project_id", projectId);
+  await supabase
+    .from("tools")
+    .update(enabled ? { enabled, needs_review: false } : { enabled })
+    .eq("id", toolId)
+    .eq("project_id", projectId);
   revalidatePath(`/dashboard/projects/${projectId}`);
 }
 
-/** Switches on every read-only tool: a safe starting point for most businesses. */
+/**
+ * Switches on every read-only tool: a safe starting point for most businesses.
+ * Tools waiting for review stay off; they must be turned on one by one.
+ */
 export async function enableReadTools(projectId: string) {
   const { supabase } = await requireUser();
-  await supabase.from("tools").update({ enabled: true }).eq("project_id", projectId).eq("access", "read");
+  await supabase
+    .from("tools")
+    .update({ enabled: true })
+    .eq("project_id", projectId)
+    .eq("access", "read")
+    .eq("needs_review", false);
   revalidatePath(`/dashboard/projects/${projectId}`);
 }
 
