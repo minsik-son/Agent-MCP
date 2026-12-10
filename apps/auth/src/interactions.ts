@@ -13,6 +13,8 @@ import type { SafeFetcher } from "@agent-gate/core/net";
 import type { Envelope } from "./crypto/envelope.ts";
 import { MESSAGES, pickLocale, type Locale } from "./consent/i18n.ts";
 import { durationChoices, POLICY_VERSION, renderConsent, renderConsentError } from "./consent/screen.ts";
+import { CONNECTIONS_PREFIX } from "./connections/routes.ts";
+import { destroyGrant } from "./connections/revoke.ts";
 import { IdentityError } from "./identity/connector.ts";
 import { interactionForToken, startHandoff, verifyHandoff } from "./identity/handoff.ts";
 import type { OidcConnector, OidcSettings } from "./identity/oidc.ts";
@@ -34,12 +36,9 @@ interface InteractionOptions {
 const failPage = (res: Response, status: number, message: string) =>
   res.status(status).type("html").send(page("Sign-in failed", `<h1>Sign-in failed</h1><p>${escapeHtml(message)}</p><p class="muted">Go back to your AI assistant and try connecting again.</p>`));
 
-export function interactionRoutes(provider: Provider, store: AuthStore, opts: InteractionOptions): Router {
-  const projectFor = async (resource: unknown): Promise<AuthProject | null> => {
-    const slug = slugFromResource(String(resource ?? ""), opts.gatewayPublicUrl);
-    return slug ? store.findProject(slug) : null;
-  };
-  const oidcSettings = async (projectId: string, connector: IdentityConnectorRow): Promise<OidcSettings> => {
+/** Loads a project's OIDC settings with the decrypted client secret. */
+export function oidcSettingsLoader(store: AuthStore, envelope: Envelope) {
+  return async (projectId: string, connector: IdentityConnectorRow): Promise<OidcSettings> => {
     const sealed = await store.getSecret(projectId, "oidc_client_secret");
     if (!connector.oidcIssuer || !connector.oidcClientId || !sealed) {
       throw new IdentityError("not_configured", "This project's sign-in connection is incomplete.");
@@ -47,9 +46,17 @@ export function interactionRoutes(provider: Provider, store: AuthStore, opts: In
     return {
       issuer: connector.oidcIssuer,
       clientId: connector.oidcClientId,
-      clientSecret: opts.envelope.open(sealed, { projectId, kind: "oidc_client_secret", name: "" }),
+      clientSecret: envelope.open(sealed, { projectId, kind: "oidc_client_secret", name: "" }),
     };
   };
+}
+
+export function interactionRoutes(provider: Provider, store: AuthStore, opts: InteractionOptions): Router {
+  const projectFor = async (resource: unknown): Promise<AuthProject | null> => {
+    const slug = slugFromResource(String(resource ?? ""), opts.gatewayPublicUrl);
+    return slug ? store.findProject(slug) : null;
+  };
+  const oidcSettings = oidcSettingsLoader(store, opts.envelope);
   const router = express.Router();
   const form = express.urlencoded({ extended: false, limit: "10kb" });
   router.use((_req, res, next) => {
@@ -122,6 +129,7 @@ export function interactionRoutes(provider: Provider, store: AuthStore, opts: In
         tools: context.tools,
         writeRequested: requested.includes("tools.write"),
         maxConsentDays: context.maxConsentDays,
+        connectionsUrl: `/connections?project=${encodeURIComponent(project.slug)}`,
       }),
     );
   });
@@ -151,7 +159,9 @@ export function interactionRoutes(provider: Provider, store: AuthStore, opts: In
       failPage(res, 400, "This sign-in link is not valid or has expired.");
       return;
     }
-    res.redirect(303, `/interaction/${encodeURIComponent(uid)}/handoff?token=${encodeURIComponent(token)}`);
+    // A login started from "Your connections" (PR-15) finishes there instead.
+    const base = uid.startsWith(CONNECTIONS_PREFIX) ? `/connections/handoff/${encodeURIComponent(uid)}` : `/interaction/${encodeURIComponent(uid)}/handoff`;
+    res.redirect(303, `${base}?token=${encodeURIComponent(token)}`);
   });
 
   // ADR-1 steps 4–5: verify, create the end user, continue to consent.
@@ -210,7 +220,8 @@ export function interactionRoutes(provider: Provider, store: AuthStore, opts: In
       failPage(res, 400, "This sign-in link is not valid or has expired.");
       return;
     }
-    res.redirect(303, `/interaction/${encodeURIComponent(uid)}/oidc?${query}`);
+    const base = uid.startsWith(CONNECTIONS_PREFIX) ? `/connections/oidc/${encodeURIComponent(uid)}` : `/interaction/${encodeURIComponent(uid)}/oidc`;
+    res.redirect(303, `${base}?${query}`);
   });
 
   // OIDC steps 3–4: exchange the code, check state, nonce and iss, create the end user.
@@ -252,12 +263,7 @@ export function interactionRoutes(provider: Provider, store: AuthStore, opts: In
     }
   });
 
-  /** Ends an oidc-provider grant and every token issued under it. */
-  const revokeGrant = async (grantId: string) => {
-    const grant = await provider.Grant.find(grantId);
-    if (grant) await grant.destroy();
-    await store.payloads.deleteByGrant(grantId);
-  };
+  const revokeGrant = (grantId: string) => destroyGrant(provider, store, grantId);
 
   router.post("/interaction/:uid/confirm", form, async (req: Request, res: Response) => {
     const details = await provider.interactionDetails(req, res);

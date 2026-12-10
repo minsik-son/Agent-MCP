@@ -4,7 +4,9 @@ import { createSafeFetch } from "@agent-gate/core/net";
 import type { Config } from "./config.ts";
 import type { Envelope } from "./crypto/envelope.ts";
 import { OidcConnector } from "./identity/oidc.ts";
-import { interactionRoutes } from "./interactions.ts";
+import { connectionsRoutes } from "./connections/routes.ts";
+import { createRevoker } from "./connections/revoke.ts";
+import { interactionRoutes, oidcSettingsLoader } from "./interactions.ts";
 import { internalRoutes } from "./internal.ts";
 import { createProvider } from "./provider.ts";
 import { perIpLimit } from "./rate-limit.ts";
@@ -48,7 +50,29 @@ export function createApp(config: AppConfig, store: AuthStore, envelope: Envelop
 
   app.post("/reg", perIpLimit(config.DCR_PER_IP_PER_HOUR, 60 * 60 * 1000));
 
-  app.use(internalRoutes(store, { envelope, allowHttp: config.NODE_ENV !== "production", oidc }));
+  const revoke = createRevoker(provider, store);
+  // D-4 entry point 3: a client revoking its refresh token at /token/revocation
+  // ends the grant; end the consent with it. Other grant revocations by
+  // oidc-provider (refresh token reuse) are recorded as "system".
+  provider.on("grant.revoked", (ctx: { oidc?: { route?: string } }, grantId: string) => {
+    const actor = ctx?.oidc?.route === "revocation" ? "client" : "system";
+    store.revokeConsentByGrant(grantId, actor).catch((e: unknown) => {
+      console.error("[auth] could not record a grant revocation", { code: (e as { code?: string }).code ?? (e as Error).name });
+    });
+  });
+
+  app.use(internalRoutes(store, { envelope, allowHttp: config.NODE_ENV !== "production", oidc, revoke }));
+  app.use(
+    connectionsRoutes(store, {
+      issuer: config.AUTH_ISSUER,
+      envelope,
+      fetcher,
+      oidc,
+      devLoginStub: config.DEV_LOGIN_STUB,
+      revoke,
+      oidcSettings: oidcSettingsLoader(store, envelope),
+    }),
+  );
   app.use(
     interactionRoutes(provider, store, {
       devLoginStub: config.DEV_LOGIN_STUB,

@@ -13,6 +13,7 @@ import { z } from "zod";
 import type { Envelope } from "./crypto/envelope.ts";
 import { IdentityError } from "./identity/connector.ts";
 import type { OidcConnector } from "./identity/oidc.ts";
+import type { Revoker } from "./connections/revoke.ts";
 import type { AuthStore } from "./store.ts";
 
 interface InternalOptions {
@@ -21,6 +22,8 @@ interface InternalOptions {
   allowHttp: boolean;
   /** Checks an OIDC issuer's discovery document before it is saved. */
   oidc: OidcConnector;
+  /** D-4: revokes a consent and its tokens. */
+  revoke: Revoker;
 }
 
 const uuid = z.uuid();
@@ -182,6 +185,23 @@ export function internalRoutes(store: AuthStore, opts: InternalOptions): Router 
     await store.putSecret(projectId, "handoff_hs256", "", sealed, res.locals.userId as string);
     await store.recordAdminEvent(projectId, res.locals.userId as string, "secret.created", { kind: "handoff_hs256" });
     res.status(201).json({ secret });
+  });
+
+  // D-4 entry point 2: the business revokes a consent from the console.
+  router.delete("/internal/projects/:projectId/consents/:consentId", authorize, async (req, res) => {
+    const consentId = String(req.params.consentId);
+    if (!uuid.safeParse(consentId).success) {
+      res.status(404).json({ error: "not_found" });
+      return;
+    }
+    const projectId = res.locals.projectId as string;
+    const done = await opts.revoke(projectId, consentId, "business");
+    if (!done) {
+      res.status(404).json({ error: "not_found" });
+      return;
+    }
+    await store.recordAdminEvent(projectId, res.locals.userId as string, "consent.revoked", { consent_id: consentId });
+    res.status(204).end();
   });
 
   return router;

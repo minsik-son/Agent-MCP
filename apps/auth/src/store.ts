@@ -87,6 +87,19 @@ export class ConsentError extends Error {
   }
 }
 
+export type RevokeActor = "user" | "business" | "client" | "system";
+
+/** An active connection, as the end user and the console see it. */
+export interface Connection {
+  consentId: string;
+  clientId: string;
+  clientName: string | null;
+  tools: string[];
+  scopes: string[];
+  createdAt: number;
+  expiresAt: number;
+}
+
 export interface AuthStore {
   payloads: PayloadStore;
   /** Projects that can be connected to (not suspended or deleted). */
@@ -108,6 +121,16 @@ export interface AuthStore {
   grantConsent(input: GrantConsentInput): Promise<GrantConsentResult>;
   /** The active, unexpired consent behind an oidc-provider grant. */
   activeConsentForGrant(grantId: string): Promise<{ consentId: string; projectId: string } | null>;
+  /**
+   * D-4: marks an active consent revoked and records the event (RPC revoke_consent).
+   * Returns its oidc-provider grant id ("" if it had none), or null when no active
+   * consent matched (wrong project, wrong end user, already ended).
+   */
+  revokeConsent(projectId: string, consentId: string, actor: RevokeActor, endUserId?: string): Promise<string | null>;
+  /** The same, found by grant (`/token/revocation`). Returns the consent id or null. */
+  revokeConsentByGrant(grantId: string, actor: RevokeActor): Promise<string | null>;
+  /** One end user's active, unexpired consents in a project. */
+  listConnections(projectId: string, endUserId: string): Promise<Connection[]>;
   /** end_users row for (project, external subject); returns its id, which becomes the token `sub`. */
   upsertEndUser(projectId: string, externalSubject: string): Promise<string>;
 
@@ -381,6 +404,52 @@ export class SupabaseAuthStore implements AuthStore {
     };
   }
 
+  async revokeConsent(projectId: string, consentId: string, actor: RevokeActor, endUserId?: string) {
+    const { data, error } = await this.db.rpc("revoke_consent", {
+      p_project_id: projectId,
+      p_consent_id: consentId,
+      p_actor: actor,
+      p_end_user_id: endUserId ?? null,
+    });
+    if (error) throw error;
+    return (data as string | null) ?? null;
+  }
+
+  async revokeConsentByGrant(grantId: string, actor: RevokeActor) {
+    const { data, error } = await this.db.rpc("revoke_consent_by_grant", { p_oidc_grant_id: grantId, p_actor: actor });
+    if (error) throw error;
+    return (data as string | null) ?? null;
+  }
+
+  async listConnections(projectId: string, endUserId: string) {
+    const { data, error } = await this.db
+      .from("consents")
+      .select("id, scopes, created_at, expires_at, oauth_clients(client_id, client_name), consent_tools(tools(name))")
+      .eq("project_id", projectId)
+      .eq("end_user_id", endUserId)
+      .eq("status", "active")
+      .gt("expires_at", new Date().toISOString())
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    type Row = {
+      id: string;
+      scopes: string[];
+      created_at: string;
+      expires_at: string;
+      oauth_clients: { client_id: string; client_name: string | null } | null;
+      consent_tools: { tools: { name: string } | null }[];
+    };
+    return ((data ?? []) as unknown as Row[]).map((r) => ({
+      consentId: r.id,
+      clientId: r.oauth_clients?.client_id ?? "",
+      clientName: r.oauth_clients?.client_name ?? null,
+      tools: r.consent_tools.flatMap((t) => (t.tools ? [t.tools.name] : [])).sort(),
+      scopes: r.scopes,
+      createdAt: Date.parse(r.created_at),
+      expiresAt: Date.parse(r.expires_at),
+    }));
+  }
+
   async activeConsentForGrant(grantId: string) {
     const { data, error } = await this.db.rpc("active_consent_for_grant", { p_oidc_grant_id: grantId }).maybeSingle();
     if (error) throw error;
@@ -426,6 +495,8 @@ export class InMemoryAuthStore implements AuthStore {
     status: "active" | "revoked" | "expired" | "superseded";
     expiresAt: number;
     locale: string;
+    createdAt?: number;
+    revokedBy?: RevokeActor;
   }[] = [];
   readonly consentTools: { consentId: string; toolId: string; securityHash: string }[] = [];
   readonly consentEvents: { consentId: string; event: string; detail: Record<string, unknown> }[] = [];
@@ -515,10 +586,41 @@ export class InMemoryAuthStore implements AuthStore {
       status: "active",
       expiresAt,
       locale: input.locale,
+      createdAt: Date.now(),
     });
     for (const t of tools) this.consentTools.push({ consentId, toolId: t.id, securityHash: t.securityHash });
     this.consentEvents.push({ consentId, event: "granted", detail: { tools: tools.length, days: input.days, scopes } });
     return { consentId, expiresAt, scopes, supersededGrantIds };
+  }
+  async revokeConsent(projectId: string, consentId: string, actor: RevokeActor, endUserId?: string) {
+    const c = this.consents.find(
+      (x) => x.id === consentId && x.projectId === projectId && x.status === "active" && (!endUserId || x.endUserId === endUserId),
+    );
+    if (!c) return null;
+    c.status = "revoked";
+    c.revokedBy = actor;
+    this.consentEvents.push({ consentId, event: "revoked", detail: { actor } });
+    return c.oidcGrantId;
+  }
+  async revokeConsentByGrant(grantId: string, actor: RevokeActor) {
+    const c = this.consents.find((x) => x.oidcGrantId === grantId && x.status === "active");
+    if (!c) return null;
+    await this.revokeConsent(c.projectId, c.id, actor);
+    return c.id;
+  }
+  async listConnections(projectId: string, endUserId: string) {
+    const names = new Map([...this.tools.values()].flat().map((t) => [t.id, t.name]));
+    return this.consents
+      .filter((c) => c.projectId === projectId && c.endUserId === endUserId && c.status === "active" && c.expiresAt > Date.now())
+      .map((c) => ({
+        consentId: c.id,
+        clientId: c.clientId,
+        clientName: this.clients.get(c.clientId)?.clientName ?? null,
+        tools: this.consentTools.filter((t) => t.consentId === c.id).map((t) => names.get(t.toolId) ?? t.toolId).sort(),
+        scopes: c.scopes,
+        createdAt: c.createdAt ?? 0,
+        expiresAt: c.expiresAt,
+      }));
   }
   async activeConsentForGrant(grantId: string) {
     const c = this.consents.find((x) => x.oidcGrantId === grantId && x.status === "active" && x.expiresAt > Date.now());

@@ -35,6 +35,7 @@ export interface Messages {
   allow: string;
   deny: string;
   revokeHint: string;
+  manageLink: string;
   errorTitle: string;
   errorNoTools: string;
   errorDuration: string;
@@ -58,6 +59,7 @@ const en: Messages = {
   allow: "Allow",
   deny: "Deny",
   revokeHint: "You can turn off this access at any time.",
+  manageLink: "Manage your connections",
   errorTitle: "Could not save your choice",
   errorNoTools: "Choose at least one tool.",
   errorDuration: "Choose one of the listed time periods.",
@@ -82,6 +84,7 @@ const fr: Messages = {
   allow: "Autoriser",
   deny: "Refuser",
   revokeHint: "Vous pouvez retirer cet accès en tout temps.",
+  manageLink: "Gérer vos connexions",
   errorTitle: "Impossible d’enregistrer votre choix",
   errorNoTools: "Choisissez au moins un outil.",
   errorDuration: "Choisissez l’une des durées proposées.",

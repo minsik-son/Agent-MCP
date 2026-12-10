@@ -245,3 +245,46 @@ describe("console internal API (ADR-2)", () => {
     expect(store.adminEvents.map((e) => e.action)).toEqual(expect.arrayContaining(["identity.updated", "secret.created"]));
   });
 });
+
+describe("\"Your connections\" sign-in through the handoff (PR-15)", () => {
+  async function startConnections(browser: Browser) {
+    const res = await browser.get("/connections?project=maple");
+    expect(res.status).toBe(303);
+    const connect = new URL(res.headers.get("location")!);
+    expect(connect.origin + connect.pathname).toBe(CONNECT_URL);
+    return connect.searchParams.get("ag_request")!;
+  }
+
+  it("signs the user in with the business and shows their connections", async () => {
+    const browser = new Browser(issuer);
+    const agRequest = await startConnections(browser);
+    const first = await browser.get(`/handoff/callback?token=${encodeURIComponent(await sign(agRequest, { sub: "customer-7" }))}`);
+    expect(first.headers.get("location")).toMatch(/^\/connections\/handoff\/conn_/);
+    const second = await browser.get(first.headers.get("location")!);
+    expect(second.status).toBe(303);
+    expect(second.headers.get("location")).toBe("/connections?project=maple");
+    const list = await browser.get("/connections?project=maple");
+    expect(list.status).toBe(200);
+    expect(await list.text()).toContain("No AI assistant is connected to your account.");
+    expect([...store.endUsers.keys()]).toContain(`${PROJECT_ID}/customer-7`);
+  });
+
+  it("refuses to finish in a different browser", async () => {
+    const agRequest = await startConnections(new Browser(issuer));
+    const other = new Browser(issuer);
+    const first = await other.get(`/handoff/callback?token=${encodeURIComponent(await sign(agRequest))}`);
+    const second = await other.get(first.headers.get("location")!);
+    expect(second.status).toBe(400);
+    expect(await second.text()).toContain("same browser");
+  });
+
+  it("keeps a session for one project only", async () => {
+    const browser = new Browser(issuer);
+    const agRequest = await startConnections(browser);
+    const first = await browser.get(`/handoff/callback?token=${encodeURIComponent(await sign(agRequest))}`);
+    await browser.get(first.headers.get("location")!);
+    // The other project has no sign-in connection, so it cannot reuse this session.
+    const other = await browser.get("/connections?project=other");
+    expect(other.status).toBe(503);
+  });
+});

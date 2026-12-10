@@ -48,6 +48,8 @@ export interface ConsentScreen {
   /** The client asked for tools.write, so write tools may be offered. */
   writeRequested: boolean;
   maxConsentDays: number;
+  /** Where the user can revoke later (PR-15): /connections?project=<slug>. */
+  connectionsUrl?: string;
 }
 
 function toolRow(t: ConsentTool, checked: boolean): string {
@@ -92,7 +94,7 @@ ${groups}
     : `<p>${escapeHtml(m.noTools)}</p>`
 }
 <form method="post" action="/interaction/${uid}/abort"><div class="actions"><button type="submit">${escapeHtml(m.deny)}</button></div></form>
-<p class="muted">${escapeHtml(m.revokeHint)}</p>`;
+<p class="muted">${escapeHtml(m.revokeHint)}${s.connectionsUrl ? ` <a href="${escapeHtml(s.connectionsUrl)}" target="_blank" rel="noopener">${escapeHtml(m.manageLink)}</a>` : ""}</p>`;
   return page(m.title, body, s.locale);
 }
 
