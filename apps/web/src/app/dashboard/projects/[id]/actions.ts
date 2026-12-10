@@ -307,3 +307,16 @@ export async function removeMaskingRule(projectId: string, path: string, tool: s
   await updatePolicy(projectId, (rules) => rules.filter((r) => r.source === "spec" || r.path !== path || (r.tool ?? "") !== tool));
   revalidatePath(`/dashboard/projects/${projectId}`);
 }
+
+// ---------------------------------------------------------------------------
+// Consents (D-4)
+// ---------------------------------------------------------------------------
+
+/** Revokes an end user's consent; apps/auth also ends its tokens (revoked_by = business). */
+export async function revokeConsent(projectId: string, consentId: string) {
+  await requireUser();
+  if (!z.uuid().safeParse(consentId).success) return;
+  const res = await callAuthInternal(`projects/${projectId}/consents/${consentId}`, { method: "DELETE" });
+  if (!res.ok && res.status !== 404) console.error("[web] consent revoke failed", res.status);
+  revalidatePath(`/dashboard/projects/${projectId}/consents`);
+}

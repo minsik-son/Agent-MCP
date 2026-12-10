@@ -11,10 +11,6 @@ import { SpecUpload } from "./spec-upload";
 import { UpstreamAuthSettings } from "./upstream-auth-settings";
 import { ToolList } from "./tool-list";
 
-const LATER = [
-  { title: "Consents", body: "End users who connected an agent, what they allowed, and revocations.", when: "Week 3" },
-];
-
 export default async function ProjectPage({ params }: PageProps<"/dashboard/projects/[id]">) {
   const { id } = await params;
   const { supabase } = await requireUser();
@@ -165,15 +161,13 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
           <h2 className="font-medium">Audit log →</h2>
           <p className="mt-2 text-sm text-stone-600">Every tool call with assistant, user, result and masked personal data counts.</p>
         </Link>
-        {LATER.map((s) => (
-          <section key={s.title} className="rounded-xl border border-stone-200 bg-white p-5">
-            <div className="flex items-center justify-between">
-              <h2 className="font-medium">{s.title}</h2>
-              <span className="rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-500">{s.when}</span>
-            </div>
-            <p className="mt-2 text-sm text-stone-600">{s.body}</p>
-          </section>
-        ))}
+        <Link
+          href={`/dashboard/projects/${project.id}/consents`}
+          className="rounded-xl border border-stone-200 bg-white p-5 hover:border-stone-400"
+        >
+          <h2 className="font-medium">Consents →</h2>
+          <p className="mt-2 text-sm text-stone-600">Users who connected an AI assistant, what they allowed, and turning access off.</p>
+        </Link>
       </div>
     </>
   );
