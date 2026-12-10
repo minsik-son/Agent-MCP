@@ -194,7 +194,7 @@ describe("OIDC federation (ADR-1, PR-19)", () => {
     expect(back.searchParams.get("iss")).toBe(idpIssuer); // RFC 9207
     const result = await callback(browser, back);
     expect(result.status).toBe(200);
-    expect(result.html).toContain("Allow access?");
+    expect(result.html).toContain("on your behalf");
     expect(store.endUsers.has(`${PROJECT_ID}/idp-user-42`)).toBe(true);
   });
 

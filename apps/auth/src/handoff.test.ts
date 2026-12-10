@@ -120,7 +120,7 @@ describe("signed handoff (ADR-1)", () => {
     expect(agRequest).toMatch(/^[A-Za-z0-9_-]{43}$/); // 32 random bytes
     const result = await callback(browser, await sign(agRequest));
     expect(result.status).toBe(200);
-    expect(result.html).toContain("Allow access?");
+    expect(result.html).toContain("on your behalf");
     expect(result.html).toContain("Maple Shop");
     expect(store.endUsers.has(`${PROJECT_ID}/customer-42`)).toBe(true);
   });
