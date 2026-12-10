@@ -1154,3 +1154,11 @@ PR #2는 그대로 머지하지 않는다. 아래 4건을 같은 브랜치에 �
 ## 구현 메모
 
 - **PR-06 (2026-12-10)**: `security_hash`·`text_hash`는 `packages/core`가 아니라 DB 함수(`tool_security_hash`, `tool_text_hash`)가 `apply_spec()` 안에서 계산한다. RPC는 API로 직접 호출할 수 있으므로 호출자가 보낸 해시를 믿지 않기 위해서다. core는 `operationKey`(`op:<operationId>`, 없거나 중복이면 `METHOD /path`)만 만든다. PR-06 이전 행은 `METHOD /path`로 채워지고, 첫 업로드 때 이름으로 한 번 이어 붙는다(동작이 같으면 켜짐 유지, 다르면 꺼짐+재검토).
+- **PR-08 (2026-12-10)**: `oidc-provider` 9.16.1에서 확인한 것(H-6 항목 포함).
+  - loopback redirect의 포트 무시는 `application_type: native` 클라이언트에만 적용된다(RFC 8252와 같음). web 클라이언트는 정확히 일치. ADR-3 표의 「loopback은 포트 무시」는 native 클라이언트 기준으로 읽는다. Claude Code가 어떤 `application_type`으로 등록하는지는 PR-18 수용 테스트에서 확인한다.
+  - 토큰 id 해시 저장은 어댑터 수준에서 된다. 다만 Session은 interaction uid로도 찾고 그때 세션 id를 돌려줘야 하므로, 세션 id만 서버 비밀(쿠키 키에서 파생, DB 밖)로 AES-GCM 봉인해 payload에 둔다. 나머지(코드, 리프레시 토큰, grant, interaction)는 해시만 저장한다.
+  - `tools.read`·`tools.write`는 OpenID scope가 아니라 resource server scope로 둔다(`scopes`에 넣으면 동의가 끝나지 않는다). 메타데이터 `scopes_supported`에는 따로 넣는다.
+  - CIMD 문서 크기 상한은 라이브러리 기본값 5 KB를 그대로 쓴다(64 KB보다 엄격). 가져오기는 PR-03 `safeFetch`(5초).
+  - 인가 코드를 재사용하면 라이브러리가 그 코드로 발급된 토큰을 폐기한다(추가 방어).
+  - 리프레시 토큰은 브라우저 세션과 무관하게 grant 만료까지 산다(`expiresWithSession: false`). grant는 PR-10 전까지 30일.
+  - DCR IP당 시간당 20회 제한은 인스턴스 메모리 기준이다. 30일 미사용 클라이언트 정리는 PR-17(배포·한도)에서 예약 작업으로 넣는다.
