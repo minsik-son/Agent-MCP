@@ -4,17 +4,20 @@
  * Login goes to the project's identity connector: the signed handoff from the
  * business's own login (PR-09) or OIDC federation with its hosted provider
  * (PR-19). Without one, a development login stub (never in production).
- * PR-10 replaces the minimal consent page with per-tool choices.
+ * Consent (PR-10, ADR-4) lets the user pick tools and a duration and records
+ * the choice in consents / consent_tools / consent_events in one transaction.
  */
 import express, { type Request, type Response, type Router } from "express";
 import type Provider from "oidc-provider";
 import type { SafeFetcher } from "@agent-gate/core/net";
 import type { Envelope } from "./crypto/envelope.ts";
+import { MESSAGES, pickLocale, type Locale } from "./consent/i18n.ts";
+import { durationChoices, POLICY_VERSION, renderConsent, renderConsentError } from "./consent/screen.ts";
 import { IdentityError } from "./identity/connector.ts";
 import { interactionForToken, startHandoff, verifyHandoff } from "./identity/handoff.ts";
 import type { OidcConnector, OidcSettings } from "./identity/oidc.ts";
 import { escapeHtml, page, slugFromResource } from "./provider.ts";
-import type { AuthProject, AuthStore, IdentityConnectorRow } from "./store.ts";
+import { ConsentError, type AuthProject, type AuthStore, type IdentityConnectorRow } from "./store.ts";
 
 /** External subject used by the development login stub. */
 export const DEV_SUBJECT = "dev-user";
@@ -101,14 +104,25 @@ export function interactionRoutes(provider: Provider, store: AuthStore, opts: In
       return;
     }
 
+    // Consent (ADR-4).
     const project = await projectFor(details.params.resource);
+    if (!project) {
+      failPage(res, 404, "This service is not available.");
+      return;
+    }
+    const context = await store.consentContext(project.id);
+    const requested = String(details.params.scope ?? "").split(" ");
     res.type("html").send(
-      page(
-        "Allow access",
-        `<h1>Allow access?</h1><p><strong>${clientName}</strong> wants to use <strong>${escapeHtml(project?.name ?? "this service")}</strong> on your behalf.</p>
-<form method="post" action="/interaction/${uid}/confirm"><button class="primary" type="submit">Allow</button></form>
-<form method="post" action="/interaction/${uid}/abort" style="margin-top:.5rem"><button type="submit">Deny</button></form>`,
-      ),
+      renderConsent({
+        locale: pickLocale(req.get("accept-language")),
+        uid: details.uid,
+        clientName: client?.clientName ?? String(details.params.client_id),
+        projectName: project.name,
+        redirectUri: String(details.params.redirect_uri ?? ""),
+        tools: context.tools,
+        writeRequested: requested.includes("tools.write"),
+        maxConsentDays: context.maxConsentDays,
+      }),
     );
   });
 
@@ -238,6 +252,13 @@ export function interactionRoutes(provider: Provider, store: AuthStore, opts: In
     }
   });
 
+  /** Ends an oidc-provider grant and every token issued under it. */
+  const revokeGrant = async (grantId: string) => {
+    const grant = await provider.Grant.find(grantId);
+    if (grant) await grant.destroy();
+    await store.payloads.deleteByGrant(grantId);
+  };
+
   router.post("/interaction/:uid/confirm", form, async (req: Request, res: Response) => {
     const details = await provider.interactionDetails(req, res);
     const { prompt, params, session } = details;
@@ -245,17 +266,75 @@ export function interactionRoutes(provider: Provider, store: AuthStore, opts: In
       res.status(400).type("html").send(page("Not allowed", "<h1>Not allowed</h1>"));
       return;
     }
-    const grant = details.grantId
-      ? await provider.Grant.find(details.grantId)
-      : new provider.Grant({ accountId: session.accountId, clientId: String(params.client_id) });
-    if (!grant) throw new Error("grant not found");
+    const locale: Locale = req.body?.locale === "fr" || req.body?.locale === "en" ? req.body.locale : pickLocale(req.get("accept-language"));
+    const m = MESSAGES[locale];
+    const reject = (message: string) => res.status(400).type("html").send(renderConsentError(locale, message));
 
-    // TODO(PR-10): record the consent and the tools the user picked.
-    const missing = (prompt.details.missingResourceScopes ?? {}) as Record<string, string[]>;
-    for (const [indicator, scopes] of Object.entries(missing)) grant.addResourceScope(indicator, scopes.join(" "));
+    const project = await projectFor(params.resource);
+    if (!project) {
+      failPage(res, 404, "This service is not available.");
+      return;
+    }
+    const context = await store.consentContext(project.id);
+    const raw: unknown = req.body?.tool;
+    const toolIds = [...new Set((Array.isArray(raw) ? raw : raw === undefined ? [] : [raw]).map(String))];
+    const days = Number(req.body?.days);
+    const chosen = context.tools.filter((t) => toolIds.includes(t.id));
+    const requested = String(params.scope ?? "").split(" ");
+    const hasWrite = chosen.some((t) => t.access === "write");
+    if (!toolIds.length || chosen.length !== toolIds.length || (hasWrite && !requested.includes("tools.write"))) {
+      reject(m.errorNoTools);
+      return;
+    }
+    if (!durationChoices(context.maxConsentDays).includes(days)) {
+      reject(m.errorDuration);
+      return;
+    }
+
+    const clientId = String(params.client_id);
+    const client = await provider.Client.find(clientId);
+    await store.recordClient({
+      clientId,
+      kind: clientId.startsWith("https://") ? "cimd" : "dcr",
+      clientName: client?.clientName ?? null,
+      redirectUris: [...(client?.redirectUris ?? [])],
+    });
+
+    // The grant lives exactly as long as the consent; refresh tokens end with it.
+    // `expiresIn` is accepted by oidc-provider's BaseToken constructor but missing from its types.
+    const grantInit = { accountId: session.accountId, clientId, expiresIn: days * 24 * 60 * 60 };
+    const grant = new provider.Grant(grantInit as ConstructorParameters<typeof provider.Grant>[0]);
+    grant.addResourceScope(String(params.resource), hasWrite ? "tools.read tools.write" : "tools.read");
+    // Declining every write tool declines tools.write; mark it so the user is not asked again.
+    if (!hasWrite && requested.includes("tools.write")) grant.rejectResourceScope(String(params.resource), "tools.write");
     const missingOidc = prompt.details.missingOIDCScope as string[] | undefined;
     if (missingOidc?.length) grant.addOIDCScope(missingOidc.join(" "));
     const grantId = await grant.save();
+
+    let superseded: string[];
+    try {
+      ({ supersededGrantIds: superseded } = await store.grantConsent({
+        projectId: project.id,
+        endUserId: session.accountId,
+        clientId,
+        oidcGrantId: grantId,
+        requestedScopes: requested,
+        toolIds,
+        days,
+        policyVersion: POLICY_VERSION,
+        locale,
+      }));
+    } catch (e) {
+      await grant.destroy();
+      if (e instanceof ConsentError) {
+        console.warn("[auth] consent refused", { project: project.slug, code: e.code });
+        reject(e.code === "consent_days_exceeded" ? m.errorDuration : m.errorNoTools);
+        return;
+      }
+      throw e;
+    }
+    // One active consent per user and client: the replaced one stops working now.
+    for (const old of superseded) await revokeGrant(old);
     await provider.interactionFinished(req, res, { consent: { grantId } }, { mergeWithLastSubmission: true });
   });
 

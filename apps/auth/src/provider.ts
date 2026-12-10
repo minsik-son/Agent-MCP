@@ -12,7 +12,7 @@ import type { AuthStore } from "./store.ts";
 
 export const SCOPES = ["tools.read", "tools.write"] as const;
 export const ACCESS_TOKEN_TTL = 15 * 60;
-/** Until consents exist (PR-10) a grant lasts 30 days; then it ends with the consent. */
+/** Fallback only: grants are created with the consent's duration (PR-10). */
 export const GRANT_TTL = 30 * 24 * 60 * 60;
 
 export type ProviderConfig = Pick<
@@ -100,7 +100,7 @@ export function createProvider(config: ProviderConfig, store: AuthStore): Provid
       Interaction: 10 * 60,
       Session: 24 * 60 * 60,
       Grant: GRANT_TTL,
-      // TODO(PR-10): end at the consent's expiry instead.
+      // Ends with the grant, which ends with the consent.
       RefreshToken: (ctx: KoaContextWithOIDC) => {
         const grant = ctx.oidc.entities.Grant;
         const left = grant?.exp ? grant.exp - Math.floor(Date.now() / 1000) : GRANT_TTL;
@@ -112,10 +112,16 @@ export function createProvider(config: ProviderConfig, store: AuthStore): Provid
     rotateRefreshToken: true,
     // Tokens outlive the browser session at the authorization server; they end with the grant.
     expiresWithSession: () => false,
-    // TODO(PR-09): accounts come from the project's identity connector; sub becomes end_users.id.
+    // accountId is end_users.id, set by the identity connector at login.
     findAccount: (_ctx, sub) => ({ accountId: sub, claims: () => ({ sub }) }),
-    // TODO(PR-10): add consent_id.
-    extraTokenClaims: () => undefined,
+    // ADR-4: access tokens name the consent; the gateway checks it on every call (PR-11).
+    // No active consent (revoked, expired, superseded) means no new access token.
+    extraTokenClaims: async (_ctx, token) => {
+      if (token.kind !== "AccessToken" || !token.grantId) return undefined;
+      const consent = await store.activeConsentForGrant(token.grantId);
+      if (!consent) throw new errors.InvalidGrant("the consent is no longer active");
+      return { consent_id: consent.consentId };
+    },
     interactions: { url: (_ctx, interaction) => `/interaction/${interaction.uid}` },
     fetch: (url, options) => {
       // CIMD fetches are plain GETs; drop oidc-provider's own dispatcher and use ours.
@@ -154,8 +160,8 @@ export function createProvider(config: ProviderConfig, store: AuthStore): Provid
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-export function page(title: string, body: string): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · Agent Gate</title><style>body{font-family:system-ui,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem;color:#1c1917}button{padding:.5rem 1rem;border-radius:.375rem;border:1px solid #a8a29e;background:#fff;cursor:pointer}button.primary{background:#1c1917;color:#fff;border-color:#1c1917}.muted{color:#57534e;font-size:.875rem}</style></head><body>${body}</body></html>`;
+export function page(title: string, body: string, lang = "en"): string {
+  return `<!doctype html><html lang="${lang === "fr" ? "fr" : "en"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · Agent Gate</title><style>body{font-family:system-ui,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem;color:#1c1917}button{padding:.5rem 1rem;border-radius:.375rem;border:1px solid #a8a29e;background:#fff;cursor:pointer}button.primary{background:#1c1917;color:#fff;border-color:#1c1917}.muted{color:#57534e;font-size:.875rem}fieldset{border:1px solid #e7e5e4;border-radius:.5rem;margin:1rem 0;padding:.75rem 1rem}legend{font-weight:600;padding:0 .25rem}label.tool{display:flex;gap:.5rem;margin:.5rem 0}label.tool small{display:block;color:#57534e}.warn{background:#fffbeb;border:1px solid #fcd34d;border-radius:.375rem;padding:.5rem .75rem}.actions{display:flex;gap:.5rem;margin-top:1rem}</style></head><body>${body}</body></html>`;
 }
 
 function errorPage(error: string, description: string): string {

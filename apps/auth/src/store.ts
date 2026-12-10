@@ -33,6 +33,60 @@ export interface IdentityConnectorRow {
 
 export type SecretKind = "handoff_hs256" | "oidc_client_secret" | "upstream_header";
 
+/** An enabled tool as the consent screen shows it. */
+export interface ConsentTool {
+  id: string;
+  name: string;
+  description: string | null;
+  access: "read" | "write";
+}
+
+export interface ConsentContext {
+  /** projects.max_consent_days: the longest consent the business allows. */
+  maxConsentDays: number;
+  tools: ConsentTool[];
+}
+
+export interface GrantConsentInput {
+  projectId: string;
+  endUserId: string;
+  /** OAuth client_id (oauth_clients.client_id). */
+  clientId: string;
+  oidcGrantId: string;
+  requestedScopes: string[];
+  toolIds: string[];
+  days: number;
+  policyVersion: string;
+  locale: "en" | "fr";
+}
+
+export interface GrantConsentResult {
+  consentId: string;
+  expiresAt: number;
+  scopes: string[];
+  /** oidc-provider grants of the consents this one replaced; their tokens must be revoked. */
+  supersededGrantIds: string[];
+}
+
+const CONSENT_ERRORS = [
+  "project_unavailable",
+  "consent_days_exceeded",
+  "end_user_unavailable",
+  "client_unknown",
+  "tools_unavailable",
+  "write_scope_missing",
+] as const;
+export type ConsentErrorCode = (typeof CONSENT_ERRORS)[number];
+
+/** A consent the database refused (grant_consent raised one of CONSENT_ERRORS). */
+export class ConsentError extends Error {
+  readonly code: ConsentErrorCode;
+  constructor(code: ConsentErrorCode) {
+    super(code);
+    this.code = code;
+  }
+}
+
 export interface AuthStore {
   payloads: PayloadStore;
   /** Projects that can be connected to (not suspended or deleted). */
@@ -44,6 +98,12 @@ export interface AuthStore {
   saveConnector(row: IdentityConnectorRow): Promise<void>;
   getSecret(projectId: string, kind: SecretKind, name?: string): Promise<SealedSecret | null>;
   putSecret(projectId: string, kind: SecretKind, name: string, sealed: SealedSecret, createdBy: string): Promise<void>;
+  /** Enabled tools and limits for the consent screen. */
+  consentContext(projectId: string): Promise<ConsentContext>;
+  /** Records an approved consent in one transaction (RPC grant_consent). Throws ConsentError. */
+  grantConsent(input: GrantConsentInput): Promise<GrantConsentResult>;
+  /** The active, unexpired consent behind an oidc-provider grant. */
+  activeConsentForGrant(grantId: string): Promise<{ consentId: string; projectId: string } | null>;
   /** end_users row for (project, external subject); returns its id, which becomes the token `sub`. */
   upsertEndUser(projectId: string, externalSubject: string): Promise<string>;
 
@@ -268,6 +328,50 @@ export class SupabaseAuthStore implements AuthStore {
     if (insertError) throw insertError;
   }
 
+  async consentContext(projectId: string) {
+    const [{ data: project, error }, { data: tools, error: toolsError }] = await Promise.all([
+      this.db.from("projects").select("max_consent_days").eq("id", projectId).single(),
+      this.db.from("tools").select("id, name, description, access").eq("project_id", projectId).eq("enabled", true).order("name"),
+    ]);
+    if (error) throw error;
+    if (toolsError) throw toolsError;
+    return { maxConsentDays: project.max_consent_days as number, tools: (tools ?? []) as ConsentTool[] };
+  }
+
+  async grantConsent(input: GrantConsentInput) {
+    const { data, error } = await this.db
+      .rpc("grant_consent", {
+        p_project_id: input.projectId,
+        p_end_user_id: input.endUserId,
+        p_client_id: input.clientId,
+        p_oidc_grant_id: input.oidcGrantId,
+        p_requested_scopes: input.requestedScopes,
+        p_tool_ids: input.toolIds,
+        p_days: input.days,
+        p_policy_version: input.policyVersion,
+        p_locale: input.locale,
+      })
+      .single();
+    if (error) {
+      const code = CONSENT_ERRORS.find((c) => c === error.message);
+      throw code ? new ConsentError(code) : error;
+    }
+    const row = data as { consent_id: string; expires_at: string; scopes: string[]; superseded_grant_ids: string[] };
+    return {
+      consentId: row.consent_id,
+      expiresAt: Date.parse(row.expires_at),
+      scopes: row.scopes,
+      supersededGrantIds: row.superseded_grant_ids ?? [],
+    };
+  }
+
+  async activeConsentForGrant(grantId: string) {
+    const { data, error } = await this.db.rpc("active_consent_for_grant", { p_oidc_grant_id: grantId }).maybeSingle();
+    if (error) throw error;
+    const row = data as { consent_id: string; project_id: string } | null;
+    return row ? { consentId: row.consent_id, projectId: row.project_id } : null;
+  }
+
   async recordClient(s: ClientSighting) {
     const { error } = await this.db.from("oauth_clients").upsert(
       {
@@ -293,6 +397,22 @@ export class InMemoryAuthStore implements AuthStore {
   /** access token → user id, and user id → project ids they belong to. */
   readonly consoleTokens = new Map<string, string>();
   readonly members = new Map<string, Set<string>>();
+  /** Enabled tools per project (with their security hash), and max_consent_days. */
+  readonly tools = new Map<string, (ConsentTool & { securityHash: string })[]>();
+  readonly maxConsentDays = new Map<string, number>();
+  readonly consents: {
+    id: string;
+    projectId: string;
+    endUserId: string;
+    clientId: string;
+    oidcGrantId: string;
+    scopes: string[];
+    status: "active" | "revoked" | "expired" | "superseded";
+    expiresAt: number;
+    locale: string;
+  }[] = [];
+  readonly consentTools: { consentId: string; toolId: string; securityHash: string }[] = [];
+  readonly consentEvents: { consentId: string; event: string; detail: Record<string, unknown> }[] = [];
   private readonly projects: AuthProject[];
 
   constructor(projects: AuthProject[] = [{ id: "demo", slug: "demo", name: "Demo project" }]) {
@@ -329,6 +449,55 @@ export class InMemoryAuthStore implements AuthStore {
   }
   async recordClient(s: ClientSighting) {
     this.clients.set(s.clientId, s);
+  }
+  async consentContext(projectId: string) {
+    return {
+      maxConsentDays: this.maxConsentDays.get(projectId) ?? 365,
+      tools: (this.tools.get(projectId) ?? []).map(({ securityHash: _h, ...t }) => t),
+    };
+  }
+  /** Mirrors the grant_consent() RPC, including its checks. */
+  async grantConsent(input: GrantConsentInput) {
+    if (!this.projects.some((p) => p.id === input.projectId)) throw new ConsentError("project_unavailable");
+    if (input.days < 1 || input.days > (this.maxConsentDays.get(input.projectId) ?? 365)) throw new ConsentError("consent_days_exceeded");
+    if (![...this.endUsers].some(([k, id]) => id === input.endUserId && k.startsWith(`${input.projectId}/`))) {
+      throw new ConsentError("end_user_unavailable");
+    }
+    if (!this.clients.has(input.clientId)) throw new ConsentError("client_unknown");
+    const wanted = new Set(input.toolIds);
+    const tools = (this.tools.get(input.projectId) ?? []).filter((t) => wanted.has(t.id));
+    if (!wanted.size || tools.length !== wanted.size) throw new ConsentError("tools_unavailable");
+    const hasWrite = tools.some((t) => t.access === "write");
+    if (hasWrite && !input.requestedScopes.includes("tools.write")) throw new ConsentError("write_scope_missing");
+    const scopes = hasWrite ? ["tools.read", "tools.write"] : ["tools.read"];
+    const supersededGrantIds: string[] = [];
+    for (const c of this.consents) {
+      if (c.endUserId === input.endUserId && c.clientId === input.clientId && c.status === "active") {
+        c.status = "superseded";
+        supersededGrantIds.push(c.oidcGrantId);
+        this.consentEvents.push({ consentId: c.id, event: "superseded", detail: {} });
+      }
+    }
+    const consentId = crypto.randomUUID();
+    const expiresAt = Date.now() + input.days * 24 * 60 * 60 * 1000;
+    this.consents.push({
+      id: consentId,
+      projectId: input.projectId,
+      endUserId: input.endUserId,
+      clientId: input.clientId,
+      oidcGrantId: input.oidcGrantId,
+      scopes,
+      status: "active",
+      expiresAt,
+      locale: input.locale,
+    });
+    for (const t of tools) this.consentTools.push({ consentId, toolId: t.id, securityHash: t.securityHash });
+    this.consentEvents.push({ consentId, event: "granted", detail: { tools: tools.length, days: input.days, scopes } });
+    return { consentId, expiresAt, scopes, supersededGrantIds };
+  }
+  async activeConsentForGrant(grantId: string) {
+    const c = this.consents.find((x) => x.oidcGrantId === grantId && x.status === "active" && x.expiresAt > Date.now());
+    return c ? { consentId: c.id, projectId: c.projectId } : null;
   }
 }
 

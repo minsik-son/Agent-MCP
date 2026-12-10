@@ -1177,3 +1177,10 @@ PR #2는 그대로 머지하지 않는다. 아래 4건을 같은 브랜치에 �
   - 토큰 엔드포인트 인증은 IdP가 지원하면 `client_secret_basic`, 아니면 `client_secret_post`. `private_key_jwt`와 비밀 없는 공개 클라이언트는 아직 지원하지 않는다. client secret은 `project_secrets`(`oidc_client_secret`)에 암호화해 두고 콘솔에 다시 보여 주지 않는다.
   - issuer는 저장할 때 discovery 문서를 읽어 확인하고(safeFetch), 메타데이터는 10분 캐시한다. `ALLOW_PRIVATE_FETCH`(운영에서 거부)는 이제 로컬 테스트 IdP용으로 http도 허용한다.
   - 마이그레이션 `20261215000000_oidc_connector.sql`: oidc 커넥터는 `oidc_issuer`·`oidc_client_id` 없이 저장되지 않는다.
+- **PR-10 (2026-12-10)**: 동의 화면과 동의 레코드.
+  - 마이그레이션 `20261216000000_consents.sql`(문서의 `20261215000000`은 PR-19가 먼저 썼으므로 PR-14의 감사 로그는 그 뒤 번호를 쓴다). 저장은 RPC `grant_consent()` 하나가 한 트랜잭션으로 한다: 기간·툴·scope 검사 → 기존 활성 동의 `superseded` + 이벤트 → `consents` → `consent_tools`(그때의 `security_hash`) → `consent_events(granted)`. 서비스 롤만 실행할 수 있다. 로컬 Postgres 16에서 실패 3종(기간 초과, 꺼진 툴, scope 없는 쓰기 툴) 뒤 세 테이블이 모두 0행이고, 성공 시 1·1·1행, 재동의 시 활성 1개임을 확인했다.
+  - oidc-provider Grant는 동의 기간과 같은 `expiresIn`으로 만들고(타입 정의엔 없지만 `BaseToken` 생성자가 받는다), 그 id를 `consents.oidc_grant_id`에 둔다. RPC가 실패하면 Grant를 지운다. 대체된 동의의 Grant와 토큰은 바로 폐기한다.
+  - 액세스 토큰의 `consent_id`는 `extraTokenClaims`에서 RPC `active_consent_for_grant()`로 넣는다. 활성 동의가 없으면 `invalid_grant`로 토큰을 주지 않는다(철회·만료 뒤 리프레시가 실패하는 근거).
+  - 쓰기 툴은 클라이언트가 `tools.write`를 요청했을 때만 보이고 기본 미선택이다. 쓰기 툴을 하나도 고르지 않으면 `tools.write`를 Grant에서 `rejectResourceScope`로 거절 처리한다(안 하면 동의 화면이 다시 뜬다).
+  - 언어는 `Accept-Language`에서 en/fr 중 더 높은 쪽, 없으면 en. 고른 언어를 `consents.locale`에 남긴다. 문구 버전은 `POLICY_VERSION`(`consent/screen.ts`).
+  - 아직 없는 것: 툴 단위 「Customize」 접기 UI(지금은 체크박스를 모두 펼쳐 보인다), 동의 목록·철회 화면(PR-15), 만료 시 `expired` 이벤트 기록(PR-15의 정리 작업).

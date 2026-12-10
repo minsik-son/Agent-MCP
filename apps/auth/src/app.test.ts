@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp, type AppConfig } from "./app.ts";
 import { Envelope } from "./crypto/envelope.ts";
 import { InMemoryAuthStore } from "./store.ts";
+import { defaultConsentForm, TEST_TOOLS } from "./testing.ts";
 
 const GATEWAY = "https://gateway.example";
 const RESOURCE = `${GATEWAY}/mcp/demo`;
@@ -13,6 +14,7 @@ const REDIRECT = "http://127.0.0.1:9999/callback";
 let server: Server;
 let issuer: string;
 const store = new InMemoryAuthStore([{ id: "p1", slug: "demo", name: "Demo Shop" }]);
+store.tools.set("p1", TEST_TOOLS);
 
 beforeAll(async () => {
   server = createServer();
@@ -50,8 +52,8 @@ class Browser {
     }
     return res;
   }
-  post(url: string) {
-    return this.request(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "" });
+  post(url: string, body = "") {
+    return this.request(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body });
   }
 }
 
@@ -104,12 +106,20 @@ async function authorize(clientId: string) {
       const page = await browser.request(location);
       const html = await page.text();
       const action = html.includes("/login") ? "login" : "confirm";
-      res = await browser.post(`${new URL(location, issuer).pathname}/${action}`);
+      res = await browser.post(`${new URL(location, issuer).pathname}/${action}`, action === "confirm" ? defaultConsentForm(html) : "");
     } else {
       res = await browser.request(location);
     }
   }
   throw new Error(`flow did not finish: ${res.status} ${await res.text()}`);
+}
+
+/** Login + consent + code exchange; returns the token response. */
+async function freshTokens(clientId: string) {
+  const { verifier, callback } = await authorize(clientId);
+  const res = await token({ grant_type: "authorization_code", code: callback.searchParams.get("code")!, redirect_uri: REDIRECT, client_id: clientId, code_verifier: verifier });
+  expect(res.status).toBe(200);
+  return res.body;
 }
 
 async function token(params: Record<string, string>) {
@@ -158,6 +168,9 @@ describe("authorization code flow with PKCE", () => {
     const claims = decodeJwt(res.body.access_token!);
     // sub is the end_users id created for the development subject, not the business's own id.
     expect(claims).toMatchObject({ iss: issuer, aud: RESOURCE, sub: store.endUsers.get("p1/dev-user"), client_id: clientId, scope: "tools.read" });
+    // ADR-4: the token names the consent the user just gave.
+    const consent = store.consents.find((c) => c.id === claims.consent_id)!;
+    expect(consent).toMatchObject({ status: "active", projectId: "p1", clientId, scopes: ["tools.read"] });
     expect(claims.exp - claims.iat).toBe(900);
     expect(res.body.refresh_token).toBeTruthy();
     refreshToken = res.body.refresh_token!;
@@ -187,6 +200,7 @@ describe("authorization code flow with PKCE", () => {
   });
 
   it("stores only hashes: a stored key does not work as a token", async () => {
+    refreshToken = (await freshTokens(clientId)).refresh_token!;
     const rows = [...store.payloads.rows];
     const dump = JSON.stringify(rows);
     expect(dump).not.toContain(refreshToken);
@@ -196,6 +210,7 @@ describe("authorization code flow with PKCE", () => {
   });
 
   it("rotates refresh tokens and revokes the grant when an old one is reused", async () => {
+    refreshToken = (await freshTokens(clientId)).refresh_token!;
     const first = await token({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: clientId });
     expect(first.status).toBe(200);
     const rotated = first.body.refresh_token!;
