@@ -1,3 +1,4 @@
+import type { BoundParam, OperationBinding } from "@agent-gate/core";
 // Hand-written for week 1. Replace with generated types once a Supabase
 // project exists:  supabase gen types typescript --local > src/lib/database.types.ts
 
@@ -12,6 +13,8 @@ export interface Project {
   slug: string;
   description: string | null;
   upstream_base_url: string | null;
+  /** How the gateway sends the signed user assertion to the API (ADR-2). */
+  upstream_auth_mode: "assertion_bearer" | "assertion_header";
   data_region: DataRegion;
   created_at: string;
   updated_at: string;
@@ -36,6 +39,9 @@ export interface ToolRow {
   /** Set when a re-uploaded spec changed the tool's endpoint or parameters (B-07). */
   needs_review: boolean;
   input_schema: Record<string, unknown>;
+  binding: OperationBinding;
+  /** Arguments the gateway fills with the signed-in user's ID (ADR-14). */
+  bound_params: BoundParam[];
 }
 
 export interface ApiSpecRow {

@@ -34,10 +34,18 @@ export function upstreamErrorText(status: number, body: unknown): string {
  * clients. With no allowed tools, a built-in `gateway_status` tool lets people
  * check that the connection works.
  */
+export interface Caller {
+  /** end_users.external_subject: fills subject-bound arguments (ADR-14). */
+  subject: string;
+  /** Headers proving who the call is for (ADR-2); they override any header the request already has. */
+  credentials(tool: GatewayToolRow): Promise<Record<string, string>>;
+}
+
 export function buildMcpServer(
   project: GatewayProject,
   tools: GatewayToolRow[],
   upstream: UpstreamOptions,
+  caller: Caller,
 ): Server {
   const server = new Server(
     { name: `agent-gate:${project.slug}`, version: GATEWAY_VERSION },
@@ -83,9 +91,16 @@ export function buildMcpServer(
     }
     if (!project.upstreamBaseUrl) return errorResult("This project has no API base URL configured yet.");
 
-    // TODO(PR-12): attach the signed user assertion.
     try {
-      const request = buildUpstreamRequest(project.upstreamBaseUrl, tool, args);
+      const request = buildUpstreamRequest(project.upstreamBaseUrl, tool, args, { subject: caller.subject });
+      let credentials: Record<string, string>;
+      try {
+        credentials = await caller.credentials(tool);
+      } catch (e) {
+        console.error("[gateway] could not prepare credentials", { project: project.slug, error: (e as Error).message });
+        return errorResult("The gateway could not prepare the request to the API.");
+      }
+      Object.assign(request.headers, credentials);
       const result = await callUpstream(request, upstream);
       // TODO(PR-14): write an audit_logs row (status, latency, result.masked counts).
       if (!result.ok) return errorResult(upstreamErrorText(result.status, result.body));

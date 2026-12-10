@@ -1,6 +1,6 @@
-import { toAgentTool } from "@agent-gate/core";
+import { SUBJECT_PARAM_NAMES, toAgentTool } from "@agent-gate/core";
 import type { ToolRow } from "@/lib/database.types";
-import { enableReadTools, setToolEnabled } from "./actions";
+import { enableReadTools, setBoundParam, setToolEnabled } from "./actions";
 
 const METHOD_COLORS: Record<string, string> = {
   GET: "bg-sky-100 text-sky-800",
@@ -52,6 +52,7 @@ export function ToolList({ projectId, tools }: { projectId: string; tools: ToolR
                 )}
               </div>
               {t.description && <p className="mt-1 line-clamp-2 text-sm text-stone-600">{t.description}</p>}
+              <UserIdParams projectId={projectId} tool={t} />
               <AgentPreview tool={t} />
             </div>
             <form action={setToolEnabled.bind(null, projectId, t.id, !t.enabled)}>
@@ -73,9 +74,54 @@ export function ToolList({ projectId, tools }: { projectId: string; tools: ToolR
   );
 }
 
+/**
+ * ADR-14: parameters that should always be the signed-in user's own ID. Names
+ * like userId are suggested; the business confirms each one.
+ */
+function UserIdParams({ projectId, tool }: { projectId: string; tool: ToolRow }) {
+  const params = tool.binding?.params ?? [];
+  const bound = new Set((tool.bound_params ?? []).map((b) => b.arg));
+  const suggested = params.filter((p) => SUBJECT_PARAM_NAMES.includes(p.name) && !bound.has(p.arg));
+  if (!params.length) return null;
+  return (
+    <details className="mt-2 text-sm" open={suggested.length > 0}>
+      <summary className="cursor-pointer text-stone-500 hover:text-stone-800">
+        User ID parameters
+        {bound.size > 0 && <span className="ml-2 rounded-full bg-green-50 px-2 py-0.5 text-xs text-green-800">{bound.size} filled by Agent Gate</span>}
+        {suggested.length > 0 && <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-800">check {suggested.length}</span>}
+      </summary>
+      <p className="mt-2 text-xs text-stone-500">
+        A parameter filled by Agent Gate always gets the signed-in user&apos;s ID. Agents can&apos;t see or change it.
+      </p>
+      <ul className="mt-2 space-y-1">
+        {params.map((p) => {
+          const isBound = bound.has(p.arg);
+          return (
+            <li key={p.arg} className="flex items-center justify-between gap-3">
+              <span>
+                <span className="font-mono">{p.name}</span> <span className="text-xs text-stone-500">({p.in})</span>
+                {!isBound && SUBJECT_PARAM_NAMES.includes(p.name) && <span className="ml-2 text-xs text-amber-700">Looks like a user ID</span>}
+              </span>
+              <form action={setBoundParam.bind(null, projectId, tool.id, p.arg, !isBound)}>
+                <button type="submit" className="rounded-md border border-stone-300 px-2 py-0.5 text-xs hover:bg-stone-100">
+                  {isBound ? "Let the agent set it" : "Fill with user ID"}
+                </button>
+              </form>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
 /** Shows the tool exactly as agents receive it in tools/list (ADR-8). */
 function AgentPreview({ tool }: { tool: ToolRow }) {
-  const view = toAgentTool({ ...tool, inputSchema: tool.input_schema ?? { type: "object" } });
+  const view = toAgentTool({
+    ...tool,
+    inputSchema: tool.input_schema ?? { type: "object" },
+    boundParams: tool.bound_params ?? [],
+  });
   return (
     <details className="mt-2 text-sm">
       <summary className="cursor-pointer text-stone-500 hover:text-stone-800">What agents see</summary>

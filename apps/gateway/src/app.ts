@@ -1,11 +1,15 @@
 import type { Express, Request, Response } from "express";
+import { randomUUID } from "node:crypto";
 import type { JWTVerifyGetKey } from "jose";
+import { isForbiddenHeader } from "@agent-gate/core";
+import { envelopeFromEnv, type Envelope } from "@agent-gate/core/crypto";
+import { createAssertionSigner, type AssertionSigner } from "./assertion.ts";
 import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import type { Config } from "./config.ts";
-import { buildMcpServer, GATEWAY_VERSION } from "./mcp.ts";
-import { AuthError, createTokenVerifier, READ_SCOPE, remoteJwks, resourceUrl, wwwAuthenticate } from "./auth.ts";
+import { buildMcpServer, GATEWAY_VERSION, type Caller } from "./mcp.ts";
+import { AuthError, createTokenVerifier, READ_SCOPE, remoteJwks, resourceUrl, wwwAuthenticate, type AccessToken } from "./auth.ts";
 import { TtlCache } from "./cache.ts";
 import type { GatewayConsent, GatewayProject, GatewayStore, GatewayToolRow } from "./store.ts";
 import { createSafeFetch } from "@agent-gate/core/net";
@@ -25,6 +29,7 @@ export type AppConfig = Pick<
   | "GATEWAY_PUBLIC_URL"
   | "AUTH_ISSUER"
   | "AUTH_JWKS_URL"
+  | "ASSERTION_JWKS"
 >;
 
 export interface AppDeps {
@@ -32,10 +37,19 @@ export interface AppDeps {
   jwks?: JWTVerifyGetKey;
   /** Clock for the caches (tests). */
   now?: () => number;
+  /** Signs the user assertion; created from ASSERTION_JWKS when omitted. */
+  signer?: AssertionSigner;
+  /** Opens static upstream headers; created from AG_KEK_V* when omitted. */
+  envelope?: Envelope;
 }
+
+/** Static headers may not override what the gateway controls; Authorization is free in assertion_header mode. */
+const staticHeaderAllowed = (name: string) => name === "authorization" || !isForbiddenHeader(name);
 
 /** ADR-5: project + tools and consents are cached 30 seconds per instance. */
 export const CACHE_TTL_MS = 30_000;
+
+const trimSlash = (url: string) => url.replace(/\/+$/, "");
 
 export function createApp(config: AppConfig, store: GatewayStore, deps: AppDeps = {}): Express {
   const now = deps.now ?? Date.now;
@@ -47,8 +61,46 @@ export function createApp(config: AppConfig, store: GatewayStore, deps: AppDeps 
     jwks: deps.jwks ?? remoteJwks(config.AUTH_JWKS_URL ?? `${config.AUTH_ISSUER.replace(/\/+$/, "")}/jwks`),
   });
 
-  /** D-3 steps 2–5: token, consent, scope. Returns the tools this user allowed. */
-  const authorize = async (req: Request, project: GatewayProject): Promise<GatewayToolRow[]> => {
+  const signer = deps.signer ? Promise.resolve(deps.signer) : createAssertionSigner(trimSlash(config.GATEWAY_PUBLIC_URL), config.ASSERTION_JWKS);
+  const envelope = deps.envelope ?? envelopeFromEnv(process.env, config.NODE_ENV !== "production");
+  // D-3 step 9: decrypted static headers are kept 5 minutes.
+  const staticHeaders = new TtlCache<Record<string, string>>({ ttlMs: 5 * 60_000, now });
+
+  const loadStaticHeaders = async (projectId: string) => {
+    const out: Record<string, string> = {};
+    for (const h of await store.loadUpstreamHeaders(projectId)) {
+      if (!staticHeaderAllowed(h.name)) {
+        console.warn("[gateway] skipping a static header the gateway controls", { projectId, name: h.name });
+        continue;
+      }
+      out[h.name] = envelope.open(h, { projectId, kind: "upstream_header", name: h.name });
+    }
+    return out;
+  };
+
+  /** D-3 step 9: the signed user assertion, plus static headers in assertion_header mode. */
+  const callerFor = (project: GatewayProject, token: AccessToken, consent: GatewayConsent): Caller => ({
+    subject: consent.externalSubject,
+    async credentials(tool): Promise<Record<string, string>> {
+      const assertion = await (await signer).sign({
+        audience: new URL(project.upstreamBaseUrl!).origin,
+        subject: consent.externalSubject,
+        clientId: token.clientId,
+        project: project.slug,
+        tool: tool.name,
+        consentId: consent.id,
+        requestId: randomUUID(),
+      });
+      if (project.upstreamAuthMode === "assertion_header") {
+        const statics = await staticHeaders.get(project.id, () => loadStaticHeaders(project.id));
+        return { ...statics, "agent-gate-assertion": assertion };
+      }
+      return { authorization: `Bearer ${assertion}` };
+    },
+  });
+
+  /** D-3 steps 2–5: token, consent, scope. Returns the tools this user allowed and who is calling. */
+  const authorize = async (req: Request, project: GatewayProject): Promise<{ allowed: GatewayToolRow[]; caller: Caller }> => {
     const token = await verifier.verify(req.get("authorization"), resourceUrl(config.GATEWAY_PUBLIC_URL, project.slug));
     const consent = await consents.get(token.consentId, () => store.loadConsent(token.consentId));
     if (!consent || consent.projectId !== project.id || consent.endUserId !== token.sub || consent.expiresAt <= now()) {
@@ -57,7 +109,8 @@ export function createApp(config: AppConfig, store: GatewayStore, deps: AppDeps 
     if (!token.scopes.includes(READ_SCOPE)) throw new AuthError(403, "insufficient_scope", "The token does not allow using tools.");
     const granted = new Set(consent.toolIds);
     // Write tools wait for per-call approval (PR-21); until then only read tools are served.
-    return project.tools.filter((t) => granted.has(t.id) && t.access === "read");
+    const allowed = project.tools.filter((t) => granted.has(t.id) && t.access === "read");
+    return { allowed, caller: callerFor(project, token, consent) };
   };
   const upstream: UpstreamOptions = {
     fetcher: createSafeFetch({
@@ -72,6 +125,13 @@ export function createApp(config: AppConfig, store: GatewayStore, deps: AppDeps 
 
   app.get("/healthz", (_req, res) => {
     res.json({ status: "ok", version: GATEWAY_VERSION });
+  });
+
+  // ADR-2: businesses verify the user assertion with these keys.
+  app.get("/.well-known/jwks.json", async (_req: Request, res: Response) => {
+    res.set("cache-control", "public, max-age=300");
+    res.set("access-control-allow-origin", "*");
+    res.json((await signer).publicJwks);
   });
 
   // RFC 9728: where clients learn which authorization server to use (D-2 step 3).
@@ -103,15 +163,16 @@ export function createApp(config: AppConfig, store: GatewayStore, deps: AppDeps 
       if (!project) return jsonRpcError(res, 404, -32001, "Unknown project");
 
       let allowed: GatewayToolRow[];
+      let caller: Caller;
       try {
-        allowed = await authorize(req, project);
+        ({ allowed, caller } = await authorize(req, project));
       } catch (e) {
         if (!(e instanceof AuthError)) throw e;
         res.set("www-authenticate", wwwAuthenticate(config.GATEWAY_PUBLIC_URL, project.slug, e));
         return jsonRpcError(res, e.status, -32001, e.message);
       }
 
-      const handler = createMcpHandler(() => buildMcpServer(project, allowed, upstream), {
+      const handler = createMcpHandler(() => buildMcpServer(project, allowed, upstream, caller), {
         legacy: "stateless",
         onerror: (error) => console.error("[gateway] MCP handler error", error),
       });

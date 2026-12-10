@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { OperationBinding } from "@agent-gate/core";
+import type { BoundParam, OperationBinding } from "@agent-gate/core";
+import type { SealedSecret } from "@agent-gate/core/crypto";
 import type { Config } from "./config.ts";
 
 export interface GatewayToolRow {
@@ -11,13 +12,19 @@ export interface GatewayToolRow {
   inputSchema: Record<string, unknown>;
   access: "read" | "write";
   binding: OperationBinding;
+  /** Arguments filled with the user's external_subject (ADR-14). */
+  boundParams?: BoundParam[];
 }
+
+export type UpstreamAuthMode = "assertion_bearer" | "assertion_header";
 
 export interface GatewayProject {
   id: string;
   slug: string;
   name: string;
   upstreamBaseUrl: string | null;
+  /** How the assertion is sent (ADR-2). Defaults to assertion_bearer. */
+  upstreamAuthMode?: UpstreamAuthMode;
   /** Enabled tools that passed review, sorted by name. */
   tools: GatewayToolRow[];
 }
@@ -40,13 +47,24 @@ export interface GatewayConsent {
 export interface GatewayStore {
   loadProject(slug: string): Promise<GatewayProject | null>;
   loadConsent(consentId: string): Promise<GatewayConsent | null>;
+  /** Encrypted static headers for assertion_header mode. */
+  loadUpstreamHeaders(projectId: string): Promise<SealedHeader[]>;
 }
+
+export interface SealedHeader extends SealedSecret {
+  /** Lower-case header name; also the secret's name (part of its AAD). */
+  name: string;
+}
+
+// PostgREST sends bytea as "\\x…" hex text.
+const fromBytea = (v: unknown) => Buffer.from(String(v).replace(/^\\x/, ""), "hex");
 
 interface ProjectJson {
   id: string;
   slug: string;
   name: string;
   upstream_base_url: string | null;
+  upstream_auth_mode: UpstreamAuthMode;
   tools: {
     id: string;
     name: string;
@@ -56,6 +74,7 @@ interface ProjectJson {
     input_schema: Record<string, unknown>;
     access: "read" | "write";
     binding: OperationBinding;
+    bound_params: BoundParam[] | null;
   }[];
 }
 
@@ -92,6 +111,7 @@ export class SupabaseStore implements GatewayStore {
       slug: p.slug,
       name: p.name,
       upstreamBaseUrl: p.upstream_base_url,
+      upstreamAuthMode: p.upstream_auth_mode,
       tools: p.tools.map((t) => ({
         id: t.id,
         name: t.name,
@@ -101,8 +121,20 @@ export class SupabaseStore implements GatewayStore {
         inputSchema: t.input_schema,
         access: t.access,
         binding: t.binding,
+        boundParams: t.bound_params ?? [],
       })),
     };
+  }
+
+  async loadUpstreamHeaders(projectId: string): Promise<SealedHeader[]> {
+    const { data, error } = await this.db.rpc("gateway_load_upstream_headers", { p_project_id: projectId });
+    if (error) throw error;
+    return ((data ?? []) as { name: string; key_version: number; nonce: string; ciphertext: string }[]).map((r) => ({
+      name: r.name,
+      keyVersion: r.key_version,
+      nonce: fromBytea(r.nonce),
+      ciphertext: fromBytea(r.ciphertext),
+    }));
   }
 
   async loadConsent(consentId: string): Promise<GatewayConsent | null> {
@@ -127,7 +159,8 @@ export class SupabaseStore implements GatewayStore {
 export class InMemoryStore implements GatewayStore {
   readonly projects: GatewayProject[];
   readonly consents = new Map<string, GatewayConsent & { status: "active" | "revoked" }>();
-  readonly reads = { project: 0, consent: 0 };
+  readonly reads = { project: 0, consent: 0, headers: 0 };
+  readonly headers = new Map<string, SealedHeader[]>();
 
   constructor(projects: Omit<GatewayProject, "tools">[], tools: Record<string, GatewayToolRow[]> = {}) {
     this.projects = projects.map((p) => ({ ...p, tools: [...(tools[p.id] ?? [])].sort((a, b) => a.name.localeCompare(b.name)) }));
@@ -144,6 +177,11 @@ export class InMemoryStore implements GatewayStore {
     if (!c || c.status !== "active" || c.expiresAt <= Date.now()) return null;
     const { status: _status, ...consent } = c;
     return consent;
+  }
+
+  async loadUpstreamHeaders(projectId: string) {
+    this.reads.headers++;
+    return this.headers.get(projectId) ?? [];
   }
 }
 

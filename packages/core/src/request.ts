@@ -5,6 +5,7 @@
 import { isForbiddenHeader } from "./headers.ts";
 import type { OperationBinding } from "./openapi.ts";
 import { ToolInputError } from "./errors.ts";
+import { activeBoundArgs, stripBoundArgs, type BoundParam } from "./subject.ts";
 import { validateToolArguments } from "./validate.ts";
 
 export { ToolInputError };
@@ -15,6 +16,13 @@ export interface ToolRequestTarget {
   binding: OperationBinding;
   /** The tool's input schema; arguments are validated against it first (B-13). */
   inputSchema: Record<string, unknown>;
+  /** Arguments filled from the signed-in user, never from the agent (ADR-14). */
+  boundParams?: readonly BoundParam[];
+}
+
+export interface BuildOptions {
+  /** end_users.external_subject: the value for subject-bound parameters. */
+  subject?: string;
 }
 
 export interface UpstreamRequest {
@@ -34,9 +42,19 @@ function scalar(value: unknown): string {
 export function buildUpstreamRequest(
   baseUrl: string,
   target: ToolRequestTarget,
-  args: Record<string, unknown> = {},
+  agentArgs: Record<string, unknown> = {},
+  opts: BuildOptions = {},
 ): UpstreamRequest {
-  validateToolArguments(target.inputSchema, args);
+  // Bound arguments are not the agent's to choose: drop whatever it sent, check
+  // the rest against the schema it was shown, then fill them with the subject.
+  const bound = activeBoundArgs(target.binding, target.boundParams);
+  const args: Record<string, unknown> = { ...agentArgs };
+  for (const a of bound) delete args[a];
+  validateToolArguments(stripBoundArgs(target.inputSchema, bound), args);
+  if (bound.size) {
+    if (!opts.subject) throw new ToolInputError("This tool needs a signed-in user.");
+    for (const a of bound) args[a] = opts.subject;
+  }
   let path = target.path;
   const query = new URLSearchParams();
   const headers: Record<string, string> = { accept: "application/json" };

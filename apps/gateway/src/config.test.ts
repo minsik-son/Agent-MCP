@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "./config.ts";
 
-const HTTPS = { GATEWAY_PUBLIC_URL: "https://mcp-ca.example", AUTH_ISSUER: "https://auth-ca.example" };
+const HTTPS = {
+  GATEWAY_PUBLIC_URL: "https://mcp-ca.example",
+  AUTH_ISSUER: "https://auth-ca.example",
+  ASSERTION_JWKS: '{"keys":[]}',
+  AG_KEK_V1: Buffer.alloc(32, 1).toString("base64"),
+};
 
 describe("loadConfig", () => {
   it("allows private upstreams in development", () => {
@@ -13,6 +18,11 @@ describe("loadConfig", () => {
       /not allowed when NODE_ENV=production/,
     );
     expect(loadConfig({ NODE_ENV: "production", ...HTTPS }).ALLOW_PRIVATE_UPSTREAMS).toBe(false);
+  });
+
+  it("requires the assertion keys and the KEK in production", () => {
+    expect(() => loadConfig({ NODE_ENV: "production", ...HTTPS, ASSERTION_JWKS: undefined })).toThrow(/ASSERTION_JWKS/);
+    expect(() => loadConfig({ NODE_ENV: "production", ...HTTPS, AG_KEK_V1: undefined })).toThrow(/AG_KEK_V1/);
   });
 
   it("requires https gateway and issuer URLs in production", () => {
