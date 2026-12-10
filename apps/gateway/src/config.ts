@@ -16,6 +16,12 @@ const schema = z
               .filter(Boolean)
           : undefined,
       ),
+    /** Public base URL: MCP URLs are `${GATEWAY_PUBLIC_URL}/mcp/<slug>`, which is also each token's audience. */
+    GATEWAY_PUBLIC_URL: z.url().default("http://localhost:8787"),
+    /** apps/auth issuer; access tokens must come from it. */
+    AUTH_ISSUER: z.url().default("http://localhost:8788"),
+    /** Defaults to `${AUTH_ISSUER}/jwks` (oidc-provider's JWKS route). */
+    AUTH_JWKS_URL: z.url().optional(),
     SUPABASE_URL: z.url().optional(),
     SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
     // Local development only: lets projects point at http://localhost APIs.
@@ -35,6 +41,10 @@ const schema = z
     message:
       "ALLOW_PRIVATE_UPSTREAMS=true is not allowed when NODE_ENV=production.",
     path: ["ALLOW_PRIVATE_UPSTREAMS"],
+  })
+  .refine((c) => c.NODE_ENV !== "production" || (c.GATEWAY_PUBLIC_URL.startsWith("https://") && c.AUTH_ISSUER.startsWith("https://")), {
+    message: "GATEWAY_PUBLIC_URL and AUTH_ISSUER must be https in production.",
+    path: ["AUTH_ISSUER"],
   });
 
 export type Config = z.infer<typeof schema>;

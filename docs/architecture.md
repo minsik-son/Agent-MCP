@@ -1184,3 +1184,10 @@ PR #2는 그대로 머지하지 않는다. 아래 4건을 같은 브랜치에 �
   - 쓰기 툴은 클라이언트가 `tools.write`를 요청했을 때만 보이고 기본 미선택이다. 쓰기 툴을 하나도 고르지 않으면 `tools.write`를 Grant에서 `rejectResourceScope`로 거절 처리한다(안 하면 동의 화면이 다시 뜬다).
   - 언어는 `Accept-Language`에서 en/fr 중 더 높은 쪽, 없으면 en. 고른 언어를 `consents.locale`에 남긴다. 문구 버전은 `POLICY_VERSION`(`consent/screen.ts`).
   - 아직 없는 것: 툴 단위 「Customize」 접기 UI(지금은 체크박스를 모두 펼쳐 보인다), 동의 목록·철회 화면(PR-15), 만료 시 `expired` 이벤트 기록(PR-15의 정리 작업).
+- **PR-11 (2026-12-10)**: 게이트웨이 인증과 동의 집행.
+  - 마이그레이션 `20261217000000_gateway_rpcs.sql`: `gateway_load_project(slug)`, `gateway_load_consent(id)`(둘 다 SECURITY DEFINER, 서비스 롤만 실행). 게이트웨이는 이제 테이블을 직접 읽지 않는다. 로컬 Postgres 16에서 대체·철회된 동의, 삭제된 최종 사용자는 null, `authenticated`는 실행 거부를 확인했다.
+  - `gateway_load_project`는 문서 초안과 달리 `draft` 프로젝트도 준다. 콘솔에 `ready` 전환(D-1 7단계)이 아직 없어서다. 그 전환이 생기면 `ready`만으로 좁힌다.
+  - 토큰 검사: ES256, `typ: at+jwt`(ID 토큰 혼동 방지), `iss` = `AUTH_ISSUER`, `aud` = `${GATEWAY_PUBLIC_URL}/mcp/<slug>`, `consent_id`·`client_id` 필수. 동의는 `project_id`와 토큰 `sub`(= `end_user_id`)가 모두 맞아야 한다. JWKS는 `${AUTH_ISSUER}/jwks`(oidc-provider 기본 경로)를 10분 캐시, 모르는 kid는 분당 1회 재조회.
+  - 캐시: 프로젝트 30초 + 실패 시 60초 stale, 동의 30초(stale 없음), LRU 5,000. 철회 후 10초엔 여전히 통과, 31초엔 401임을 가짜 시계로 테스트한다.
+  - `tools/list`·`tools/call`은 「켜짐 ∩ 동의 ∩ 읽기」만. 쓰기 툴은 동의에 있어도 PR-21(호출별 승인) 전까지 내놓지 않는다. 동의하지 않은 툴 호출은 API를 부르지 않고 툴 오류를 돌려준다(감사 기록은 PR-14).
+  - 새 환경 변수: 게이트웨이 `GATEWAY_PUBLIC_URL`, `AUTH_ISSUER`(운영에서 둘 다 https 필수), 선택 `AUTH_JWKS_URL`. 사업자 API에 사용자 assertion을 붙이는 일은 PR-12다. 그 전까지 게이트웨이를 공개 배포하지 않는다는 원칙은 그대로다.

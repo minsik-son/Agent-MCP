@@ -4,6 +4,7 @@ import { createStore } from "./store.ts";
 
 const config = loadConfig();
 const app = createApp(config, createStore(config));
+console.log(`[gateway] verifying access tokens from ${config.AUTH_ISSUER}`);
 
 app.listen(config.PORT, config.HOST, (error?: Error) => {
   if (error) {
