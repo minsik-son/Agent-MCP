@@ -10,6 +10,7 @@ export default async function DashboardPage() {
   const { data, error } = await supabase
     .from("projects")
     .select("id, name, slug, data_region, created_at")
+    .neq("status", "deleted")
     .order("created_at", { ascending: false });
   const projects = (data ?? []) as Pick<Project, "id" | "name" | "slug" | "data_region" | "created_at">[];
 

@@ -13,7 +13,7 @@ const schema = z.object({
   upstream_base_url: z
     .union([z.literal(""), z.url({ protocol: /^https?$/, error: "Enter an http(s) URL." })])
     .optional(),
-  data_region: z.enum(["ca", "us", "kr"]),
+  data_region: z.literal("ca", { error: "Only the Canada region is available right now." }),
 });
 
 export async function createProject(_prev: NewProjectState, formData: FormData): Promise<NewProjectState> {
@@ -25,10 +25,21 @@ export async function createProject(_prev: NewProjectState, formData: FormData):
     return { error: "Slug must be 3–48 characters: lowercase letters, numbers and dashes." };
   }
 
-  const { supabase } = await requireUser();
+  const { supabase, user } = await requireUser();
+  // Every account gets a personal organization at sign-up (ADR-10).
+  const { data: membership } = await supabase
+    .from("organization_members")
+    .select("org_id")
+    .eq("user_id", user.id)
+    .order("created_at")
+    .limit(1)
+    .maybeSingle();
+  if (!membership) return { error: "Your account has no organization. Please contact support." };
+
   const { data, error } = await supabase
     .from("projects")
     .insert({
+      org_id: membership.org_id,
       name: parsed.data.name,
       slug,
       upstream_base_url: parsed.data.upstream_base_url || null,
@@ -38,7 +49,10 @@ export async function createProject(_prev: NewProjectState, formData: FormData):
     .single();
 
   if (error) {
-    return { error: error.code === "23505" ? "That slug is already taken." : error.message };
+    if (error.code === "23505" || error.message.includes("slug is retired")) {
+      return { error: "That slug is already taken." };
+    }
+    return { error: error.message };
   }
   redirect(`/dashboard/projects/${data.id}`);
 }

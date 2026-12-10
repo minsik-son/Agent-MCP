@@ -28,7 +28,7 @@ export function ProjectForm() {
         <span className="font-medium">Data region</span>
         <select name="data_region" defaultValue="ca" className={input}>
           {DATA_REGIONS.map((r) => (
-            <option key={r.value} value={r.value}>
+            <option key={r.value} value={r.value} disabled={!r.available}>
               {r.label}
             </option>
           ))}

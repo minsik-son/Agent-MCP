@@ -41,6 +41,8 @@ export class SupabaseStore implements GatewayStore {
       .from("projects")
       .select("id, slug, name, upstream_base_url")
       .eq("slug", slug)
+      // Suspended and deleted projects stop serving immediately.
+      .in("status", ["draft", "ready"])
       .maybeSingle();
     if (error) throw error;
     return data

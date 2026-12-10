@@ -5,7 +5,9 @@ export type DataRegion = "ca" | "us" | "kr";
 
 export interface Project {
   id: string;
+  org_id: string;
   owner_id: string;
+  status: "draft" | "ready" | "suspended" | "deleted";
   name: string;
   slug: string;
   description: string | null;
@@ -15,10 +17,10 @@ export interface Project {
   updated_at: string;
 }
 
-export const DATA_REGIONS: { value: DataRegion; label: string }[] = [
-  { value: "ca", label: "Canada" },
-  { value: "us", label: "United States" },
-  { value: "kr", label: "South Korea" },
+// B-06: only regions with a real data cell can be chosen. The DB enforces this too.
+export const DATA_REGIONS: { value: DataRegion; label: string; available: boolean }[] = [
+  { value: "ca", label: "Canada (Montréal)", available: true },
+  { value: "us", label: "United States (coming soon)", available: false },
 ];
 
 export interface ToolRow {

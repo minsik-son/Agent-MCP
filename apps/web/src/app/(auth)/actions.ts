@@ -1,8 +1,8 @@
 "use server";
 
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { siteUrl } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 
 export type AuthState = { error?: string; message?: string } | undefined;
@@ -33,11 +33,11 @@ export async function signUp(_prev: AuthState, formData: FormData): Promise<Auth
   const parsed = credentials.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
 
-  const origin = (await headers()).get("origin") ?? "";
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
     ...parsed.data,
-    options: { emailRedirectTo: `${origin}/auth/confirm?next=/dashboard` },
+    // B-24: never build auth links from request headers.
+    options: { emailRedirectTo: `${siteUrl}/auth/confirm?next=/dashboard` },
   });
   if (error) return { error: error.message };
 

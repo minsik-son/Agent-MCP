@@ -16,7 +16,7 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
   const { id } = await params;
   const { supabase } = await requireUser();
   const [{ data }, { data: toolData }, { data: specData }] = await Promise.all([
-    supabase.from("projects").select("*").eq("id", id).maybeSingle(),
+    supabase.from("projects").select("*").eq("id", id).neq("status", "deleted").maybeSingle(),
     supabase
       .from("tools")
       .select("id, project_id, name, description, method, path, access, sensitivity, enabled")
