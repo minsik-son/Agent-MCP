@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { BoundParam, OperationBinding } from "@agent-gate/core";
+import { EMPTY_POLICY, parseMaskingPolicy, type BoundParam, type MaskingPolicy, type OperationBinding } from "@agent-gate/core";
 import type { SealedSecret } from "@agent-gate/core/crypto";
 import type { Config } from "./config.ts";
 
@@ -25,6 +25,8 @@ export interface GatewayProject {
   upstreamBaseUrl: string | null;
   /** How the assertion is sent (ADR-2). Defaults to assertion_bearer. */
   upstreamAuthMode?: UpstreamAuthMode;
+  /** Field rules for PII masking (ADR-7). Defaults to no rules, which masks the most. */
+  maskingPolicy?: MaskingPolicy;
   /** Enabled tools that passed review, sorted by name. */
   tools: GatewayToolRow[];
 }
@@ -65,6 +67,7 @@ interface ProjectJson {
   name: string;
   upstream_base_url: string | null;
   upstream_auth_mode: UpstreamAuthMode;
+  masking_policy: unknown;
   tools: {
     id: string;
     name: string;
@@ -86,6 +89,16 @@ interface ConsentJson {
   scopes: string[];
   expires_at: string;
   tool_ids: string[];
+}
+
+/** A broken policy must not stop the gateway or loosen masking: fall back to no rules. */
+function readPolicy(slug: string, raw: unknown): MaskingPolicy {
+  try {
+    return parseMaskingPolicy(raw);
+  } catch (e) {
+    console.error("[gateway] invalid masking policy, using the default", { project: slug, error: (e as Error).message });
+    return EMPTY_POLICY;
+  }
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -112,6 +125,7 @@ export class SupabaseStore implements GatewayStore {
       name: p.name,
       upstreamBaseUrl: p.upstream_base_url,
       upstreamAuthMode: p.upstream_auth_mode,
+      maskingPolicy: readPolicy(p.slug, p.masking_policy),
       tools: p.tools.map((t) => ({
         id: t.id,
         name: t.name,

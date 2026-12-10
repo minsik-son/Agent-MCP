@@ -1,7 +1,17 @@
 "use server";
 
-import type { BoundParam, OperationBinding } from "@agent-gate/core";
-import { generateTools, parseSpec, SpecError, MAX_SPEC_BYTES } from "@agent-gate/core";
+import type { BoundParam, MaskingPolicy, OperationBinding, PolicyAction, PolicyRule } from "@agent-gate/core";
+import {
+  EMPTY_POLICY,
+  generateTools,
+  MAX_POLICY_RULES,
+  MAX_SPEC_BYTES,
+  parseMaskingPolicy,
+  parseSpec,
+  POLICY_ACTIONS,
+  rulePathError,
+  SpecError,
+} from "@agent-gate/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
@@ -80,6 +90,11 @@ export async function uploadSpec(projectId: string, _prev: UploadState, formData
     return { error: "Could not save the spec. Nothing was changed." };
   }
   const result = applySpecResult.parse(data);
+
+  // x-agent-gate-pii marks replace the previous upload's spec rules (ADR-7).
+  const specRules: PolicyRule[] = tools.flatMap((t) => (t.piiRules ?? []).map((r) => ({ ...r, tool: t.name, source: "spec" as const })));
+  const policyError = await updatePolicy(projectId, (rules) => [...rules.filter((r) => r.source !== "spec"), ...specRules]);
+  if (policyError) warnings.push(`Masking rules from the spec were not saved: ${policyError}`);
 
   revalidatePath(`/dashboard/projects/${projectId}`);
   return {
@@ -235,4 +250,60 @@ export async function createHandoffSecret(projectId: string): Promise<SecretStat
   if (!res.ok || typeof res.data?.secret !== "string") return { error: "Could not create a secret. Try again in a moment." };
   revalidatePath(`/dashboard/projects/${projectId}`);
   return { secret: res.data.secret };
+}
+
+// ---------------------------------------------------------------------------
+// Masking policy (ADR-7)
+// ---------------------------------------------------------------------------
+
+export type MaskingState = { error?: string; saved?: boolean } | undefined;
+
+/** Read-modify-write of projects.masking_policy. Returns an error message or null. */
+async function updatePolicy(projectId: string, change: (rules: PolicyRule[]) => PolicyRule[]): Promise<string | null> {
+  const { supabase } = await requireUser();
+  const { data } = await supabase.from("projects").select("masking_policy").eq("id", projectId).maybeSingle();
+  if (!data) return "Project not found.";
+  let current: MaskingPolicy;
+  try {
+    current = parseMaskingPolicy(data.masking_policy);
+  } catch {
+    current = EMPTY_POLICY;
+  }
+  const rules = change(current.rules);
+  if (rules.length > MAX_POLICY_RULES) return `A project can have at most ${MAX_POLICY_RULES} masking rules.`;
+  if (JSON.stringify(rules) === JSON.stringify(current.rules)) return null;
+  const { error } = await supabase.from("projects").update({ masking_policy: { rules } }).eq("id", projectId);
+  if (error) {
+    console.error("[web] masking policy update failed", error.code);
+    return "Could not save the masking rules.";
+  }
+  return null;
+}
+
+/** Adds (or replaces) a rule for one response field. */
+export async function addMaskingRule(projectId: string, _prev: MaskingState, formData: FormData): Promise<MaskingState> {
+  const path = String(formData.get("path") ?? "").trim();
+  const action = String(formData.get("action") ?? "") as PolicyAction;
+  const tool = String(formData.get("tool") ?? "").trim();
+  const pathError = rulePathError(path);
+  if (pathError) return { error: pathError };
+  if (!POLICY_ACTIONS.includes(action)) return { error: "Choose what to do with this field." };
+  if (tool) {
+    const { supabase } = await requireUser();
+    const { data } = await supabase.from("tools").select("id").eq("project_id", projectId).eq("name", tool).maybeSingle();
+    if (!data) return { error: "That tool does not exist in this project." };
+  }
+  const error = await updatePolicy(projectId, (rules) => [
+    ...rules.filter((r) => !(r.source !== "spec" && r.path === path && (r.tool ?? "") === tool)),
+    { path, action, ...(tool ? { tool } : {}), source: "console" },
+  ]);
+  if (error) return { error };
+  revalidatePath(`/dashboard/projects/${projectId}`);
+  return { saved: true };
+}
+
+/** Removes a rule added in the console. Spec rules come back with each upload, so they are edited in the spec. */
+export async function removeMaskingRule(projectId: string, path: string, tool: string) {
+  await updatePolicy(projectId, (rules) => rules.filter((r) => r.source === "spec" || r.path !== path || (r.tool ?? "") !== tool));
+  revalidatePath(`/dashboard/projects/${projectId}`);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { maskPii, maskText } from "./pii.ts";
+import { maskPii, maskText } from "./index.ts";
 
 describe("maskText", () => {
   it("masks emails", () => {
@@ -62,5 +62,40 @@ describe("maskPii", () => {
       customer: { email: "[REDACTED:email]", phones: ["[REDACTED:phone]"] },
     });
     expect(counts).toEqual({ email: 1, phone: 1 });
+  });
+});
+
+describe("B-10 and B-11 (design doc)", () => {
+  it("masks numeric phone and card values and an email used as a key (B-10)", () => {
+    const { value, counts } = maskPii({ phone: 6045551234, card: 4111111111111111, "jane@example.com": { orders: 3 } });
+    expect(value).toEqual({ phone: "[REDACTED:phone]", card: "[REDACTED:card]", "[REDACTED:email]": { orders: 3 } });
+    expect(counts).toEqual({ phone: 1, card: 1, email: 1 });
+  });
+
+  it("leaves epoch ms, order numbers, SKUs and lot numbers alone (B-11)", () => {
+    for (const s of ["1733789000000", "ORD-2026-000123-4567", "SKU 100-200-3000", "lot 123 456 789"]) {
+      expect(maskText(s)).toBe(s);
+    }
+  });
+
+  it("checks Luhn and issuer prefixes for cards", () => {
+    expect(maskText("4111111111111112")).toBe("4111111111111112");
+    expect(maskText("5555555555554444")).toBe("[REDACTED:************4444]");
+    expect(maskText("3782 822463 10005")).toBe("[REDACTED:***********0005]");
+  });
+
+  it("keeps two keys apart when both mask to the same text", () => {
+    const { value } = maskPii({ "a@b.co": 1, "c@d.co": 2 });
+    expect(value).toEqual({ "[REDACTED:email]": 1, "[REDACTED:email]#2": 2 });
+  });
+
+  it("matches key names by word, not by substring", () => {
+    const input = { hotel: "Fairmont", business: "Maple", company: "Pan Am", cardinality: 9 };
+    expect(maskPii(input).value).toEqual(input);
+    expect(maskPii({ customerEmail: "x", phone_number: "y", dateOfBirth: "z" }).value).toEqual({
+      customerEmail: "[REDACTED:email]",
+      phone_number: "[REDACTED:phone]",
+      dateOfBirth: "[REDACTED:dob]",
+    });
   });
 });

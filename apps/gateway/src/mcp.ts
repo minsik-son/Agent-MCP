@@ -101,7 +101,7 @@ export function buildMcpServer(
         return errorResult("The gateway could not prepare the request to the API.");
       }
       Object.assign(request.headers, credentials);
-      const result = await callUpstream(request, upstream);
+      const result = await callUpstream(request, upstream, { policy: project.maskingPolicy, tool: tool.name });
       // TODO(PR-14): write an audit_logs row (status, latency, result.masked counts).
       if (!result.ok) return errorResult(upstreamErrorText(result.status, result.body));
       const text = typeof result.body === "string" ? result.body : JSON.stringify(result.body, null, 2);

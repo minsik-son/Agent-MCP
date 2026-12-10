@@ -41,6 +41,8 @@ export interface AppDeps {
   signer?: AssertionSigner;
   /** Opens static upstream headers; created from AG_KEK_V* when omitted. */
   envelope?: Envelope;
+  /** Replaces the PII masker (tests of the fail-closed path). */
+  mask?: UpstreamOptions["mask"];
 }
 
 /** Static headers may not override what the gateway controls; Authorization is free in assertion_header mode. */
@@ -120,6 +122,7 @@ export function createApp(config: AppConfig, store: GatewayStore, deps: AppDeps 
     }),
     timeoutMs: config.UPSTREAM_TIMEOUT_MS,
     maxResponseBytes: config.UPSTREAM_MAX_RESPONSE_BYTES,
+    mask: deps.mask,
   };
   const app = createMcpExpressApp({ host: config.HOST, allowedHosts: config.ALLOWED_HOSTS });
 

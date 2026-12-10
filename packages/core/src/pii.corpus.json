@@ -1,0 +1,576 @@
+{
+  "description": "ADR-7 quality corpus. CI requires recall >= 95% on positive and 0 false positives on negative.",
+  "positive": [
+    {
+      "kind": "email",
+      "input": "Contact jane.doe@example.com for details"
+    },
+    {
+      "kind": "email",
+      "input": "billing: ACCOUNTS+ca@maple-shop.ca"
+    },
+    {
+      "kind": "email",
+      "input": "Sent to m.tremblay@videotron.qc.ca yesterday"
+    },
+    {
+      "kind": "email",
+      "input": "user_42@sub.mail.example.org"
+    },
+    {
+      "kind": "email",
+      "input": "Email: kim.minji@naver.com"
+    },
+    {
+      "kind": "email",
+      "input": "CC: a.b-c@d-e.co.uk, thanks"
+    },
+    {
+      "kind": "email",
+      "input": {
+        "notes": "customer wrote from sam@shop.io"
+      }
+    },
+    {
+      "kind": "email",
+      "input": {
+        "jane@example.com": {
+          "orders": 3
+        }
+      }
+    },
+    {
+      "kind": "phone",
+      "input": "Call 604-555-1234 after 5pm"
+    },
+    {
+      "kind": "phone",
+      "input": "(604) 555-0199"
+    },
+    {
+      "kind": "phone",
+      "input": "+1 778 555 0123"
+    },
+    {
+      "kind": "phone",
+      "input": "+16045550123"
+    },
+    {
+      "kind": "phone",
+      "input": "Phone: 604.555.7788"
+    },
+    {
+      "kind": "phone",
+      "input": "1-800-555-0100 toll free"
+    },
+    {
+      "kind": "phone",
+      "input": "+1 (416) 555-2368"
+    },
+    {
+      "kind": "phone",
+      "input": "휴대폰 010-1234-5678"
+    },
+    {
+      "kind": "phone",
+      "input": "01098765432"
+    },
+    {
+      "kind": "phone",
+      "input": "+82 10-2345-6789"
+    },
+    {
+      "kind": "phone",
+      "input": {
+        "phone": 6045551234
+      }
+    },
+    {
+      "kind": "phone",
+      "input": {
+        "contact": {
+          "mobile": "778 555 0101"
+        }
+      }
+    },
+    {
+      "kind": "card",
+      "input": "card 4111 1111 1111 1111"
+    },
+    {
+      "kind": "card",
+      "input": "5555555555554444"
+    },
+    {
+      "kind": "card",
+      "input": "Amex 3782 822463 10005"
+    },
+    {
+      "kind": "card",
+      "input": "6011-1111-1111-1117"
+    },
+    {
+      "kind": "card",
+      "input": "JCB 3530111333300000"
+    },
+    {
+      "kind": "card",
+      "input": "Diners 3056 930902 5904"
+    },
+    {
+      "kind": "card",
+      "input": "MC 2223003122003222"
+    },
+    {
+      "kind": "card",
+      "input": {
+        "card": 4111111111111111
+      }
+    },
+    {
+      "kind": "card",
+      "input": {
+        "payment": {
+          "pan": "4242424242424242"
+        }
+      }
+    },
+    {
+      "kind": "card",
+      "input": "paid with 4012888888881881."
+    },
+    {
+      "kind": "sin",
+      "input": "sin 046 454 286"
+    },
+    {
+      "kind": "sin",
+      "input": "SIN: 130-692-544"
+    },
+    {
+      "kind": "sin",
+      "input": {
+        "sin": "046454286"
+      }
+    },
+    {
+      "kind": "sin",
+      "input": "employee 193-456-787"
+    },
+    {
+      "kind": "sin",
+      "input": "Numéro d'assurance sociale 271 828 188"
+    },
+    {
+      "kind": "sin",
+      "input": {
+        "note": "SIN on file 534-129-077"
+      }
+    },
+    {
+      "kind": "ssn",
+      "input": "ssn 123-45-6789"
+    },
+    {
+      "kind": "ssn",
+      "input": "SSN: 078-05-1120"
+    },
+    {
+      "kind": "ssn",
+      "input": "219 09 9999"
+    },
+    {
+      "kind": "ssn",
+      "input": {
+        "ssn": "123456789"
+      }
+    },
+    {
+      "kind": "ssn",
+      "input": "taxpayer 536-22-8726"
+    },
+    {
+      "kind": "ssn",
+      "input": "SSN 001-01-0001"
+    },
+    {
+      "kind": "krRrn",
+      "input": "주민번호 900101-1234567"
+    },
+    {
+      "kind": "krRrn",
+      "input": "850315-2345678"
+    },
+    {
+      "kind": "krRrn",
+      "input": "000229-3123456"
+    },
+    {
+      "kind": "krRrn",
+      "input": "991231-1000000"
+    },
+    {
+      "kind": "email",
+      "input": {
+        "email": "not-an-email-format"
+      }
+    },
+    {
+      "kind": "email",
+      "input": {
+        "customer_email": "x"
+      }
+    },
+    {
+      "kind": "dob",
+      "input": {
+        "dateOfBirth": "1990-04-12"
+      }
+    },
+    {
+      "kind": "dob",
+      "input": {
+        "birth_date": "1990-04-12"
+      }
+    },
+    {
+      "kind": "dob",
+      "input": {
+        "dob": 19900412
+      }
+    },
+    {
+      "kind": "address",
+      "input": {
+        "shipping_address": {
+          "line1": "123 Main St",
+          "city": "Vancouver"
+        }
+      }
+    },
+    {
+      "kind": "address",
+      "input": {
+        "postal_code": "V6B 1A1"
+      }
+    },
+    {
+      "kind": "address",
+      "input": {
+        "zip": "98101"
+      }
+    },
+    {
+      "kind": "iban",
+      "input": {
+        "iban": "DE89370400440532013000"
+      }
+    },
+    {
+      "kind": "secret",
+      "input": {
+        "password": "hunter2"
+      }
+    },
+    {
+      "kind": "secret",
+      "input": {
+        "api_token": "tok_abc123"
+      }
+    },
+    {
+      "kind": "phone",
+      "input": {
+        "telephone": "604 555 1234"
+      }
+    },
+    {
+      "kind": "phone",
+      "input": {
+        "homePhone": "555-1234"
+      }
+    },
+    {
+      "kind": "email",
+      "input": {
+        "emailAddresses": [
+          "a@b.co",
+          "c@d.co"
+        ]
+      }
+    }
+  ],
+  "negative": [
+    {
+      "note": "B-11",
+      "input": "1733789000000"
+    },
+    {
+      "note": "B-11",
+      "input": "ORD-2026-000123-4567"
+    },
+    {
+      "note": "B-11",
+      "input": "SKU 100-200-3000"
+    },
+    {
+      "note": "B-11",
+      "input": "lot 123 456 789"
+    },
+    {
+      "note": "epoch",
+      "input": {
+        "created_at": 1733789000000
+      }
+    },
+    {
+      "note": "date",
+      "input": "order #1042 shipped on 2026-12-10"
+    },
+    {
+      "note": "tracking",
+      "input": "Tracking 1Z999AA10123456784"
+    },
+    {
+      "note": "invoice",
+      "input": "Invoice INV-2026-00042"
+    },
+    {
+      "note": "money",
+      "input": "Total: $1,234.56"
+    },
+    {
+      "note": "version",
+      "input": "version 2.14.3"
+    },
+    {
+      "note": "ip",
+      "input": "IP 192.168.10.24"
+    },
+    {
+      "note": "uuid",
+      "input": "uuid 550e8400-e29b-41d4-a716-446655440000"
+    },
+    {
+      "note": "at",
+      "input": "Call me @ noon"
+    },
+    {
+      "note": "at",
+      "input": "user@localhost"
+    },
+    {
+      "note": "at",
+      "input": "@maple_shop on Instagram"
+    },
+    {
+      "note": "money",
+      "input": "price 19.99 CAD"
+    },
+    {
+      "note": "id",
+      "input": "Order 123456789"
+    },
+    {
+      "note": "id",
+      "input": "Part no. 4111-22-3333"
+    },
+    {
+      "note": "id",
+      "input": "Room 604 555"
+    },
+    {
+      "note": "date",
+      "input": "date 2026-12-10T10:00:00Z"
+    },
+    {
+      "note": "isbn",
+      "input": "ISBN 978-0-306-40615-7"
+    },
+    {
+      "note": "epoch",
+      "input": "Timestamp 1702200000"
+    },
+    {
+      "note": "gtin",
+      "input": "GTIN 00012345600012"
+    },
+    {
+      "note": "geo",
+      "input": "Coordinates 49.2827, -123.1207"
+    },
+    {
+      "note": "ssn-area",
+      "input": "Batch 900-12-3456"
+    },
+    {
+      "note": "ssn-area",
+      "input": "Ref 666-12-3456"
+    },
+    {
+      "note": "ssn-area",
+      "input": "Code 000-12-3456"
+    },
+    {
+      "note": "ssn-group",
+      "input": "Serial 123-00-4567"
+    },
+    {
+      "note": "sin-luhn",
+      "input": "Lot 123 456 789 shipped"
+    },
+    {
+      "note": "sin-8",
+      "input": "id 812 345 678"
+    },
+    {
+      "note": "phone-area",
+      "input": "Ticket 123-456-7890"
+    },
+    {
+      "note": "phone-short",
+      "input": "Product 555-0100"
+    },
+    {
+      "note": "phone-area",
+      "input": "Fax 012-345-6789"
+    },
+    {
+      "note": "account",
+      "input": "bank account 12345678"
+    },
+    {
+      "note": "card-last4",
+      "input": "Card ending in 1111"
+    },
+    {
+      "note": "key",
+      "input": {
+        "card_brand": "visa"
+      }
+    },
+    {
+      "note": "key",
+      "input": {
+        "hotel": "Fairmont"
+      }
+    },
+    {
+      "note": "key",
+      "input": {
+        "business_name": "Maple Shop"
+      }
+    },
+    {
+      "note": "key",
+      "input": {
+        "company": "Pan Pacific"
+      }
+    },
+    {
+      "note": "luhn",
+      "input": {
+        "order_id": 4111111111111110
+      }
+    },
+    {
+      "note": "number",
+      "input": {
+        "amount": 6045551234
+      }
+    },
+    {
+      "note": "sku",
+      "input": {
+        "quantity": 3,
+        "sku": "100-200-3000"
+      }
+    },
+    {
+      "note": "key",
+      "input": {
+        "telemetry": "ok"
+      }
+    },
+    {
+      "note": "key",
+      "input": {
+        "pancake": "yes"
+      }
+    },
+    {
+      "note": "key",
+      "input": {
+        "cardinality": 5
+      }
+    },
+    {
+      "note": "key",
+      "input": {
+        "zipper": "brass"
+      }
+    },
+    {
+      "note": "bool",
+      "input": {
+        "phone_verified": false,
+        "email_opt_in": true
+      }
+    },
+    {
+      "note": "time",
+      "input": "Meet at 10:30-11:45"
+    },
+    {
+      "note": "range",
+      "input": "Range 2020-2026"
+    },
+    {
+      "note": "count",
+      "input": "Score 4111 points"
+    },
+    {
+      "note": "hex",
+      "input": "Hex 0x4111111111111111"
+    },
+    {
+      "note": "prefix",
+      "input": "13 digits 1234567890123"
+    },
+    {
+      "note": "prefix",
+      "input": "9999999999999999999"
+    },
+    {
+      "note": "luhn",
+      "input": "Test 4111111111111112"
+    },
+    {
+      "note": "rrn-date",
+      "input": "901301-1234567"
+    },
+    {
+      "note": "rrn-date",
+      "input": "991232-1234567"
+    },
+    {
+      "note": "rrn-date",
+      "input": "010229-3123456"
+    },
+    {
+      "note": "date",
+      "input": "Release 2026.12.10"
+    },
+    {
+      "note": "seq",
+      "input": "Sequence 1 2 3 4 5 6 7 8 9"
+    },
+    {
+      "note": "null",
+      "input": {
+        "email": null,
+        "phone": ""
+      }
+    }
+  ]
+}

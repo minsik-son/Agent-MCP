@@ -15,6 +15,8 @@ export interface Project {
   upstream_base_url: string | null;
   /** How the gateway sends the signed user assertion to the API (ADR-2). */
   upstream_auth_mode: "assertion_bearer" | "assertion_header";
+  /** PII field rules (ADR-7): { rules: [{ path, action, tool?, source? }] }. */
+  masking_policy: unknown;
   data_region: DataRegion;
   created_at: string;
   updated_at: string;

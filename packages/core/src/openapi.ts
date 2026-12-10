@@ -8,6 +8,7 @@
  */
 import { parse as parseYaml } from "yaml";
 import { isForbiddenHeader } from "./headers.ts";
+import { piiRulesFromSchema, type PolicyRule } from "./pii/policy.ts";
 import { MAX_TOOL_DESCRIPTION, sanitizeDescription, sanitizeSchema } from "./sanitize.ts";
 import type { ToolAccess } from "./types.ts";
 
@@ -44,6 +45,8 @@ export interface GeneratedTool {
   inputSchema: JsonSchema;
   access: ToolAccess;
   binding: OperationBinding;
+  /** Masking rules from `x-agent-gate-pii` marks in the success response schema (ADR-7). */
+  piiRules?: Omit<PolicyRule, "tool">[];
 }
 
 export type JsonSchema = Record<string, unknown>;
@@ -122,6 +125,8 @@ export function generateTools(doc: Record<string, unknown>): { tools: GeneratedT
   const resolver = new RefResolver(doc, warnings);
   const paths = isObject(doc.paths) ? doc.paths : {};
 
+  // Response schemas are only inlined when the spec uses the extension at all.
+  const hasPiiMarks = JSON.stringify(doc).includes("x-agent-gate-pii");
   let operationCount = 0;
   for (const rawItem of Object.values(paths)) {
     const item = resolver.resolve(rawItem);
@@ -197,6 +202,8 @@ export function generateTools(doc: Record<string, unknown>): { tools: GeneratedT
         };
       }
 
+      const piiRules = hasPiiMarks ? piiRulesFromSchema(successSchema(op, resolver), warnings, label) : [];
+
       tools.push({
         operationKey,
         name,
@@ -206,6 +213,7 @@ export function generateTools(doc: Record<string, unknown>): { tools: GeneratedT
         inputSchema,
         access: method === "get" ? "read" : "write",
         binding,
+        ...(piiRules.length ? { piiRules } : {}),
       });
     }
   }
@@ -217,6 +225,17 @@ export function generateTools(doc: Record<string, unknown>): { tools: GeneratedT
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/** The JSON schema of the first 2xx response, with $refs inlined; {} when there is none. */
+function successSchema(op: Record<string, unknown>, resolver: RefResolver): JsonSchema {
+  if (!isObject(op.responses)) return {};
+  const code = Object.keys(op.responses).find((c) => /^2(\d\d|XX)$/i.test(c));
+  const res = code ? resolver.resolve(op.responses[code]) : undefined;
+  if (!isObject(res) || !isObject(res.content)) return {};
+  const type = Object.keys(res.content).find((t) => t.includes("json"));
+  const media = type ? resolver.resolve(res.content[type]) : undefined;
+  return isObject(media) && isObject(media.schema) ? resolver.deep(media.schema) : {};
+}
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
