@@ -28,10 +28,11 @@ export function upstreamErrorText(status: number, body: unknown): string {
 }
 
 /**
- * Builds the MCP server for one project from the tools the business enabled.
- * A fresh instance serves each request (stateless), for both the 2026-07-28
- * protocol and 2025-era clients. Until at least one tool is enabled, a
- * built-in `gateway_status` tool lets people check that the connection works.
+ * Builds the MCP server for one request: `tools` are the ones this end user
+ * allowed (enabled ∩ consented ∩ read, see app.ts). A fresh instance serves
+ * each request (stateless), for both the 2026-07-28 protocol and 2025-era
+ * clients. With no allowed tools, a built-in `gateway_status` tool lets people
+ * check that the connection works.
  */
 export function buildMcpServer(
   project: GatewayProject,
@@ -74,10 +75,15 @@ export function buildMcpServer(
     }
 
     const tool = byName.get(name);
-    if (!tool) return errorResult(`Unknown tool "${name}".`);
+    if (!tool) {
+      // D-3 step 5: a tool the project has but this user did not allow is a tool error, not a call.
+      // TODO(PR-14): audit as denied (tool_not_granted).
+      if (project.tools.some((t) => t.name === name)) return errorResult(`You have not allowed this assistant to use "${name}".`);
+      return errorResult(`Unknown tool "${name}".`);
+    }
     if (!project.upstreamBaseUrl) return errorResult("This project has no API base URL configured yet.");
 
-    // TODO(PR-11/12): check the end user's consent covers this tool and attach their credentials.
+    // TODO(PR-12): attach the signed user assertion.
     try {
       const request = buildUpstreamRequest(project.upstreamBaseUrl, tool, args);
       const result = await callUpstream(request, upstream);

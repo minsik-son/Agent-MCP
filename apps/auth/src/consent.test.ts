@@ -188,6 +188,11 @@ describe("consent records (ADR-4, B-18)", () => {
     expect(result.callback).toBeDefined();
     const tokens = await exchange(clientId, page, result.callback!.searchParams.get("code")!);
     const consentId = claims(tokens.access_token!).consent_id as string;
+    // The gateway (PR-11) only accepts RFC 9068 access tokens signed with ES256.
+    const header = JSON.parse(Buffer.from(tokens.access_token!.split(".")[0]!, "base64url").toString("utf8"));
+    expect(header).toMatchObject({ typ: "at+jwt", alg: "ES256" });
+    // …and fetches the keys from <issuer>/jwks by default.
+    expect(((await (await fetch(`${issuer}/jwks`)).json()) as { keys: unknown[] }).keys.length).toBeGreaterThan(0);
     const consent = store.consents.find((c) => c.id === consentId)!;
     expect(consent).toMatchObject({ status: "active", clientId, scopes: ["tools.read"], locale: "en" });
     // 90 days by default.

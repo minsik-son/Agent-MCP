@@ -4,9 +4,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client, StreamableHTTPClientTransport, type VersionNegotiationMode } from "@modelcontextprotocol/client";
 import { createApp, type AppConfig } from "./app.ts";
 import { InMemoryStore, type GatewayToolRow } from "./store.ts";
+import { createTestAuthority, TEST_GATEWAY, TEST_ISSUER, type TestAuthority } from "./testing.ts";
 
 const config: AppConfig = {
   NODE_ENV: "test",
+  GATEWAY_PUBLIC_URL: TEST_GATEWAY,
+  AUTH_ISSUER: TEST_ISSUER,
+  AUTH_JWKS_URL: undefined,
   HOST: "127.0.0.1",
   ALLOWED_HOSTS: undefined,
   ALLOW_PRIVATE_UPSTREAMS: true, // the fake API below runs on localhost
@@ -15,6 +19,7 @@ const config: AppConfig = {
 };
 
 const getOrder: GatewayToolRow = {
+  id: "00000000-0000-4000-8000-000000000001",
   name: "getOrder",
   description: "Get one order",
   method: "GET",
@@ -33,6 +38,8 @@ const close = (server: Server) => new Promise<void>((resolve) => server.close(()
 let fakeApi: Server;
 let gateway: Server;
 let baseUrl: string;
+let store: InMemoryStore;
+let authority: TestAuthority;
 const upstreamCalls: string[] = [];
 
 beforeAll(async () => {
@@ -56,7 +63,8 @@ beforeAll(async () => {
   });
   const apiUrl = await listen(fakeApi);
 
-  const store = new InMemoryStore(
+  authority = await createTestAuthority();
+  store = new InMemoryStore(
     [
       { id: "p1", slug: "demo", name: "Demo Shop", upstreamBaseUrl: null },
       { id: "p2", slug: "shop", name: "Maple Shop", upstreamBaseUrl: `${apiUrl}/v1` },
@@ -65,13 +73,13 @@ beforeAll(async () => {
     {
       p2: [getOrder],
       p4: [
-        { ...getOrder, name: "zGetCustomer", description: "Find\u200B a customer. More at https://evil.example/x" },
+        { ...getOrder, id: "00000000-0000-4000-8000-000000000002", name: "zGetCustomer", description: "Find\u200B a customer. More at https://evil.example/x" },
         getOrder,
-        { ...getOrder, name: "aListOrders" },
+        { ...getOrder, id: "00000000-0000-4000-8000-000000000003", name: "aListOrders" },
       ],
     },
   );
-  gateway = createApp(config, store).listen(0, "127.0.0.1");
+  gateway = createApp(config, store, { jwks: authority.jwks }).listen(0, "127.0.0.1");
   await new Promise((r) => gateway.once("listening", r));
   baseUrl = `http://127.0.0.1:${(gateway.address() as AddressInfo).port}`;
 });
@@ -92,9 +100,13 @@ const recordingFetch: typeof fetch = async (input, init) => {
   return res;
 };
 
-async function connect(slug: string, mode: VersionNegotiationMode, url = `${baseUrl}/mcp/${slug}`) {
+/** Connects as an end user who allowed every tool of the project. */
+async function connect(slug: string, mode: VersionNegotiationMode, url = `${baseUrl}/mcp/${slug}`, on = store) {
+  const { token } = await authority.grant(on, slug);
   const client = new Client({ name: "test-client", version: "0.0.0" }, { versionNegotiation: { mode } });
-  await client.connect(new StreamableHTTPClientTransport(new URL(url), { fetch: recordingFetch }));
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(url), { fetch: recordingFetch, requestInit: { headers: { authorization: `Bearer ${token}` } } }),
+  );
   return client;
 }
 
@@ -239,15 +251,15 @@ describe.each([
 
 describe("production upstream rules (B-09)", () => {
   it("refuses http:// and private API URLs", async () => {
-    const store = new InMemoryStore(
+    const prodStore = new InMemoryStore(
       [{ id: "p3", slug: "prod", name: "Prod Shop", upstreamBaseUrl: "http://127.0.0.1:9/v1" }],
       { p3: [getOrder] },
     );
-    const app = createApp({ ...config, NODE_ENV: "production", ALLOW_PRIVATE_UPSTREAMS: false }, store);
+    const app = createApp({ ...config, NODE_ENV: "production", ALLOW_PRIVATE_UPSTREAMS: false }, prodStore, { jwks: authority.jwks });
     const server = app.listen(0, "127.0.0.1");
     await new Promise((r) => server.once("listening", r));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp/prod`;
-    const client = await connect("prod", MODERN, url);
+    const client = await connect("prod", MODERN, url, prodStore);
     const result = await client.callTool({ name: "getOrder", arguments: { orderId: "1" } });
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result.content)).toContain("Only https");

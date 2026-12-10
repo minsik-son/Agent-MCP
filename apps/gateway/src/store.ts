@@ -2,14 +2,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { OperationBinding } from "@agent-gate/core";
 import type { Config } from "./config.ts";
 
-export interface GatewayProject {
-  id: string;
-  slug: string;
-  name: string;
-  upstreamBaseUrl: string | null;
-}
-
 export interface GatewayToolRow {
+  id: string;
   name: string;
   description: string | null;
   method: string;
@@ -19,15 +13,67 @@ export interface GatewayToolRow {
   binding: OperationBinding;
 }
 
-export interface GatewayStore {
-  findProject(slug: string): Promise<GatewayProject | null>;
-  /** Only tools the business switched on. */
-  listEnabledTools(projectId: string): Promise<GatewayToolRow[]>;
+export interface GatewayProject {
+  id: string;
+  slug: string;
+  name: string;
+  upstreamBaseUrl: string | null;
+  /** Enabled tools that passed review, sorted by name. */
+  tools: GatewayToolRow[];
+}
+
+/** A consent the gateway may honour (active, unexpired, end user not deleted). */
+export interface GatewayConsent {
+  id: string;
+  projectId: string;
+  endUserId: string;
+  /** The business's own id for this user (for the assertion in PR-12). */
+  externalSubject: string;
+  scopes: string[];
+  expiresAt: number;
+  toolIds: string[];
 }
 
 /**
- * Reads with the service role key, which bypasses RLS. Every query must be
- * scoped to the project explicitly.
+ * The gateway's only reads (B-08): one RPC each, cached by the caller.
+ */
+export interface GatewayStore {
+  loadProject(slug: string): Promise<GatewayProject | null>;
+  loadConsent(consentId: string): Promise<GatewayConsent | null>;
+}
+
+interface ProjectJson {
+  id: string;
+  slug: string;
+  name: string;
+  upstream_base_url: string | null;
+  tools: {
+    id: string;
+    name: string;
+    description: string | null;
+    method: string;
+    path: string;
+    input_schema: Record<string, unknown>;
+    access: "read" | "write";
+    binding: OperationBinding;
+  }[];
+}
+
+interface ConsentJson {
+  id: string;
+  project_id: string;
+  end_user_id: string;
+  external_subject: string;
+  scopes: string[];
+  expires_at: string;
+  tool_ids: string[];
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Reads with the service role key, which bypasses RLS, but only through the
+ * two SECURITY DEFINER functions, which scope every row themselves.
  */
 export class SupabaseStore implements GatewayStore {
   private readonly db: SupabaseClient;
@@ -36,56 +82,68 @@ export class SupabaseStore implements GatewayStore {
     this.db = db;
   }
 
-  async findProject(slug: string): Promise<GatewayProject | null> {
-    const { data, error } = await this.db
-      .from("projects")
-      .select("id, slug, name, upstream_base_url")
-      .eq("slug", slug)
-      // Suspended and deleted projects stop serving immediately.
-      .in("status", ["draft", "ready"])
-      .maybeSingle();
+  async loadProject(slug: string): Promise<GatewayProject | null> {
+    const { data, error } = await this.db.rpc("gateway_load_project", { p_slug: slug });
     if (error) throw error;
-    return data
-      ? { id: data.id, slug: data.slug, name: data.name, upstreamBaseUrl: data.upstream_base_url }
-      : null;
+    const p = data as ProjectJson | null;
+    if (!p) return null;
+    return {
+      id: p.id,
+      slug: p.slug,
+      name: p.name,
+      upstreamBaseUrl: p.upstream_base_url,
+      tools: p.tools.map((t) => ({
+        id: t.id,
+        name: t.name,
+        description: t.description,
+        method: t.method,
+        path: t.path,
+        inputSchema: t.input_schema,
+        access: t.access,
+        binding: t.binding,
+      })),
+    };
   }
 
-  async listEnabledTools(projectId: string): Promise<GatewayToolRow[]> {
-    const { data, error } = await this.db
-      .from("tools")
-      .select("name, description, method, path, input_schema, access, binding")
-      .eq("project_id", projectId)
-      .eq("enabled", true)
-      .order("name");
+  async loadConsent(consentId: string): Promise<GatewayConsent | null> {
+    if (!UUID.test(consentId)) return null;
+    const { data, error } = await this.db.rpc("gateway_load_consent", { p_consent_id: consentId });
     if (error) throw error;
-    return (data ?? []).map((t) => ({
-      name: t.name,
-      description: t.description,
-      method: t.method,
-      path: t.path,
-      inputSchema: t.input_schema,
-      access: t.access,
-      binding: t.binding,
-    }));
+    const c = data as ConsentJson | null;
+    if (!c) return null;
+    return {
+      id: c.id,
+      projectId: c.project_id,
+      endUserId: c.end_user_id,
+      externalSubject: c.external_subject,
+      scopes: c.scopes,
+      expiresAt: Date.parse(c.expires_at),
+      toolIds: c.tool_ids,
+    };
   }
 }
 
-/** Local development and tests without Supabase. */
+/** Local development and tests without Supabase. Counts reads so tests can check the cache. */
 export class InMemoryStore implements GatewayStore {
-  private readonly projects: GatewayProject[];
-  private readonly tools: Record<string, GatewayToolRow[]>;
+  readonly projects: GatewayProject[];
+  readonly consents = new Map<string, GatewayConsent & { status: "active" | "revoked" }>();
+  readonly reads = { project: 0, consent: 0 };
 
-  constructor(projects: GatewayProject[], tools: Record<string, GatewayToolRow[]> = {}) {
-    this.projects = projects;
-    this.tools = tools;
+  constructor(projects: Omit<GatewayProject, "tools">[], tools: Record<string, GatewayToolRow[]> = {}) {
+    this.projects = projects.map((p) => ({ ...p, tools: [...(tools[p.id] ?? [])].sort((a, b) => a.name.localeCompare(b.name)) }));
   }
 
-  async findProject(slug: string) {
+  async loadProject(slug: string) {
+    this.reads.project++;
     return this.projects.find((p) => p.slug === slug) ?? null;
   }
 
-  async listEnabledTools(projectId: string) {
-    return this.tools[projectId] ?? [];
+  async loadConsent(consentId: string) {
+    this.reads.consent++;
+    const c = this.consents.get(consentId);
+    if (!c || c.status !== "active" || c.expiresAt <= Date.now()) return null;
+    const { status: _status, ...consent } = c;
+    return consent;
   }
 }
 
