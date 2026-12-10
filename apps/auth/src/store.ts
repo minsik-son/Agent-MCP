@@ -100,6 +100,24 @@ export interface Connection {
   expiresAt: number;
 }
 
+/** A write call waiting for (or past) the end user's decision (PR-21, ADR-8). */
+export interface PendingApproval {
+  id: string;
+  projectId: string;
+  projectSlug: string;
+  projectName: string;
+  consentId: string;
+  endUserId: string;
+  toolName: string;
+  toolDescription: string | null;
+  clientName: string;
+  status: "pending" | "approved" | "denied";
+  expiresAt: number;
+  used: boolean;
+  /** The sealed arguments; null once decided or expired. */
+  sealedArgs: SealedSecret | null;
+}
+
 export interface AuthStore {
   payloads: PayloadStore;
   /** Projects that can be connected to (not suspended or deleted). */
@@ -131,6 +149,13 @@ export interface AuthStore {
   revokeConsentByGrant(grantId: string, actor: RevokeActor): Promise<string | null>;
   /** One end user's active, unexpired consents in a project. */
   listConnections(projectId: string, endUserId: string): Promise<Connection[]>;
+  /** An approval with what the approval page shows (RPC approval_load), or null. */
+  loadApproval(id: string): Promise<PendingApproval | null>;
+  /**
+   * The end user's decision (RPC approval_decide): only their own pending, unexpired
+   * approval under an active consent. Wipes the sealed arguments. False when nothing matched.
+   */
+  decideApproval(id: string, endUserId: string, approve: boolean): Promise<boolean>;
   /** end_users row for (project, external subject); returns its id, which becomes the token `sub`. */
   upsertEndUser(projectId: string, externalSubject: string): Promise<string>;
 
@@ -450,6 +475,37 @@ export class SupabaseAuthStore implements AuthStore {
     }));
   }
 
+  async loadApproval(id: string) {
+    const { data, error } = await this.db.rpc("approval_load", { p_id: id });
+    if (error) throw error;
+    const r = data as Record<string, unknown> | null;
+    if (!r) return null;
+    return {
+      id: r.id as string,
+      projectId: r.project_id as string,
+      projectSlug: r.project_slug as string,
+      projectName: r.project_name as string,
+      consentId: r.consent_id as string,
+      endUserId: r.end_user_id as string,
+      toolName: r.tool_name as string,
+      toolDescription: (r.tool_description as string | null) ?? null,
+      clientName: r.client_name as string,
+      status: r.status as PendingApproval["status"],
+      expiresAt: Date.parse(r.expires_at as string),
+      used: r.used === true,
+      sealedArgs:
+        r.args_ciphertext && r.args_nonce && r.args_key_version
+          ? { keyVersion: r.args_key_version as number, nonce: fromBytea(r.args_nonce), ciphertext: fromBytea(r.args_ciphertext) }
+          : null,
+    };
+  }
+
+  async decideApproval(id: string, endUserId: string, approve: boolean) {
+    const { data, error } = await this.db.rpc("approval_decide", { p_id: id, p_end_user_id: endUserId, p_approve: approve });
+    if (error) throw error;
+    return data === true;
+  }
+
   async activeConsentForGrant(grantId: string) {
     const { data, error } = await this.db.rpc("active_consent_for_grant", { p_oidc_grant_id: grantId }).maybeSingle();
     if (error) throw error;
@@ -621,6 +677,20 @@ export class InMemoryAuthStore implements AuthStore {
         createdAt: c.createdAt ?? 0,
         expiresAt: c.expiresAt,
       }));
+  }
+  readonly approvals = new Map<string, PendingApproval>();
+  async loadApproval(id: string) {
+    const a = this.approvals.get(id);
+    return a ? { ...a } : null;
+  }
+  async decideApproval(id: string, endUserId: string, approve: boolean) {
+    const a = this.approvals.get(id);
+    const consent = a && this.consents.find((c) => c.id === a.consentId);
+    if (!a || a.endUserId !== endUserId || a.status !== "pending" || a.expiresAt <= Date.now()) return false;
+    if (!consent || consent.status !== "active" || consent.expiresAt <= Date.now()) return false;
+    a.status = approve ? "approved" : "denied";
+    a.sealedArgs = null;
+    return true;
   }
   async activeConsentForGrant(grantId: string) {
     const c = this.consents.find((x) => x.oidcGrantId === grantId && x.status === "active" && x.expiresAt > Date.now());

@@ -25,6 +25,9 @@ export type AuditReason =
   | "upstream_too_large"
   | "upstream_url_blocked"
   | "masking_failed"
+  | "approval_required"
+  | "approval_declined"
+  | "approval_limit"
   | "internal_error";
 
 export interface AuditRecord {

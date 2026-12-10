@@ -1,7 +1,8 @@
-import { Server, type CallToolResult, type Tool } from "@modelcontextprotocol/server";
+import { inputRequired, inputResponse, Server, type CallToolResult, type InputRequiredResult, type Tool } from "@modelcontextprotocol/server";
 import { buildUpstreamRequest, toAgentTool, ToolInputError } from "@agent-gate/core";
 import { randomUUID } from "node:crypto";
 import type { MaskCounts } from "@agent-gate/core";
+import { ApprovalError, argsHash, type ApprovalPort } from "./approval.ts";
 import { safeToolName, type AuditReason, type AuditStatus } from "./audit.ts";
 import type { GatewayProject, GatewayToolRow } from "./store.ts";
 import { callUpstream, UpstreamError, type UpstreamOptions } from "./upstream.ts";
@@ -44,7 +45,12 @@ export interface Caller {
   credentials(tool: GatewayToolRow, requestId: string): Promise<Record<string, string>>;
   /** Queues one audit row for a tool call (ADR-13). Never pass values: codes and counts only. */
   audit(entry: CallAudit): void;
+  /** Per-call approval for write tools (PR-21). */
+  approvals: ApprovalPort;
 }
+
+/** The key under which the approval link travels in an input_required result. */
+const APPROVE_KEY = "approve";
 
 /** What a tool call adds to an audit row; the app fills in project, consent, user and client. */
 export interface CallAudit {
@@ -91,19 +97,19 @@ export function buildMcpServer(
 
   server.setRequestHandler("tools/list", async () => ({ tools: listed }));
 
-  server.setRequestHandler("tools/call", async (req): Promise<CallToolResult> => {
+  server.setRequestHandler("tools/call", async (req, ctx): Promise<CallToolResult | InputRequiredResult> => {
     const { name, arguments: args = {} } = req.params;
     const requestId = randomUUID();
     const started = performance.now();
     const tool = byName.get(name);
 
     // D-3 step 12: exactly one audit row per call, whatever the outcome.
-    const finish = (
-      result: CallToolResult,
+    const finish = <R extends CallToolResult | InputRequiredResult>(
+      result: R,
       status: AuditStatus,
       reason: AuditReason | null,
       extra: Partial<Pick<CallAudit, "httpStatus" | "upstreamMs" | "responseBytes" | "maskedCounts">> = {},
-    ): CallToolResult => {
+    ): R => {
       caller.audit({
         requestId,
         toolId: tool?.id ?? null,
@@ -139,6 +145,45 @@ export function buildMcpServer(
 
     try {
       const request = buildUpstreamRequest(project.upstreamBaseUrl, tool, args, { subject: caller.subject });
+
+      // ADR-8: a write call runs only after the user approved these exact arguments, and only once.
+      let approvalId: string | null = null;
+      if (tool.access === "write") {
+        const hash = argsHash(tool, args);
+        approvalId = await caller.approvals.consume(tool, hash);
+        if (!approvalId) {
+          let pending: { id: string; url: string };
+          try {
+            pending = await caller.approvals.request(tool, hash, args);
+          } catch (e) {
+            if (!(e instanceof ApprovalError)) throw e;
+            if (e.code === "too_many_pending") {
+              return finish(errorResult("Too many actions are waiting for approval. Approve or let them expire, then try again."), "denied", "approval_limit");
+            }
+            return finish(errorResult(`You have not allowed this assistant to use "${tool.name}".`), "denied", "tool_not_granted");
+          }
+          const answer = inputResponse(ctx.mcpReq.inputResponses, APPROVE_KEY);
+          if (answer.kind === "elicit" && answer.action !== "accept") {
+            return finish(errorResult("The user did not approve this action, so it was not carried out."), "denied", "approval_declined");
+          }
+          const caps = (ctx.mcpReq.envelope as Record<string, unknown> | undefined)?.["io.modelcontextprotocol/clientCapabilities"] as
+            | { elicitation?: { url?: unknown } }
+            | undefined;
+          const message = `Approve "${tool.name}" for ${project.name}. Nothing happens until you approve it.`;
+          if (caps?.elicitation?.url !== undefined && answer.kind === "missing") {
+            return finish(inputRequired({ inputRequests: { [APPROVE_KEY]: inputRequired.elicitUrl({ message, url: pending.url }) } }), "denied", "approval_required");
+          }
+          // Clients without URL elicitation (and a retry the user has not approved yet) get the link in a tool error.
+          return finish(
+            errorResult(
+              `This action needs the user's approval before it runs. Ask the user to open ${pending.url} and approve it (the link works for 10 minutes), then call "${tool.name}" again with the same arguments.`,
+            ),
+            "denied",
+            "approval_required",
+          );
+        }
+      }
+
       let credentials: Record<string, string>;
       try {
         credentials = await caller.credentials(tool, requestId);
@@ -147,6 +192,7 @@ export function buildMcpServer(
         return finish(errorResult("The gateway could not prepare the request to the API."), "error", "credentials_failed");
       }
       Object.assign(request.headers, credentials);
+      if (approvalId) request.headers["idempotency-key"] = approvalId;
       const result = await callUpstream(request, upstream, { policy: project.maskingPolicy, tool: tool.name });
       const extra = {
         httpStatus: result.status,
