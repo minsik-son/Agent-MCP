@@ -1,0 +1,30 @@
+{
+  "name": "demo-shop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/index.ts",
+    "build": "tsc --noEmit",
+    "start": "node src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "express": "5.3.0",
+    "jose": "6.3.1"
+  },
+  "devDependencies": {
+    "@agent-gate/core": "workspace:*",
+    "@modelcontextprotocol/client": "2.5.0",
+    "@types/express": "5.0.6",
+    "@types/node": "^22.20.7",
+    "auth": "workspace:*",
+    "gateway": "workspace:*",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

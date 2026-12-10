@@ -48,6 +48,40 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@22.20.7)(vite@8.4.2(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
+  apps/demo-shop:
+    dependencies:
+      express:
+        specifier: 5.3.0
+        version: 5.3.0
+      jose:
+        specifier: 6.3.1
+        version: 6.3.1
+    devDependencies:
+      '@agent-gate/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@modelcontextprotocol/client':
+        specifier: 2.5.0
+        version: 2.5.0
+      '@types/express':
+        specifier: 5.0.6
+        version: 5.0.6
+      '@types/node':
+        specifier: ^22.20.7
+        version: 22.20.7
+      auth:
+        specifier: workspace:*
+        version: link:../auth
+      gateway:
+        specifier: workspace:*
+        version: link:../gateway
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@22.20.7)(vite@8.4.2(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
   apps/gateway:
     dependencies:
       '@agent-gate/core':
