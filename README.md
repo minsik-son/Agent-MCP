@@ -14,11 +14,19 @@ supabase/
   migrations/ Postgres 스키마 + RLS
 ```
 
-요청 흐름: 에이전트 → `gateway /mcp/<project-slug>` → (3주차) OAuth 토큰·동의 범위 확인 → (2주차) OpenAPI 정의대로 사업자 API 호출 → PII 마스킹 → 감사 로그 기록 → 응답.
+요청 흐름: 에이전트 → `gateway /mcp/<project-slug>` → (3주차) OAuth 토큰·동의 범위 확인 → OpenAPI 정의대로 사업자 API 호출 → PII 마스킹 → (4주차) 감사 로그 기록 → 응답.
+
+## 사용 흐름 (2주차 기준)
+
+1. 콘솔에서 프로젝트를 만들고 OpenAPI 3 스펙(JSON/YAML)을 올립니다. API 작업 하나가 MCP 툴 하나가 되며, 처음에는 모두 꺼져 있습니다.
+2. 에이전트에 허용할 툴을 켭니다("Turn on all read-only tools"로 조회용만 한 번에 켤 수 있음).
+3. 프로젝트의 MCP URL을 Claude 등에 등록하면, 켜진 툴만 보이고 호출 시 사업자 API를 대신 호출합니다. 응답의 이메일·전화번호 등은 마스킹됩니다.
+
+게이트웨이는 사설망 주소(localhost, 10.x, 169.254.x 등)로의 호출을 막습니다. 로컬에서 테스트 API를 쓰려면 `apps/gateway/.env`에 `ALLOW_PRIVATE_UPSTREAMS=true`를 넣으세요.
 
 ## 로컬 실행
 
-필요: Node 22+, pnpm 10, Docker(Supabase 로컬 스택용)
+필요: Node 22.18+ (게이트웨이는 TypeScript를 Node로 바로 실행), pnpm 10, Docker(Supabase 로컬 스택용)
 
 ```bash
 pnpm install
@@ -59,7 +67,7 @@ npx @modelcontextprotocol/inspector   # Streamable HTTP, URL: http://localhost:8
 | `profiles` | 사업자 계정 프로필 (가입 시 자동 생성) | 본인 |
 | `projects` | 에이전트에 여는 API 하나 = 프로젝트 하나, 데이터 저장 지역(ca/us/kr) | 소유자 |
 | `api_specs` | 업로드된 OpenAPI 원문 | 소유자 |
-| `tools` | OpenAPI 작업 하나 = MCP 툴 하나, on/off·민감도·호출 한도 | 소유자 |
+| `tools` | OpenAPI 작업 하나 = MCP 툴 하나, on/off·민감도·호출 한도, 인자→HTTP 매핑(`binding`) | 소유자 |
 | `oauth_clients` | 연결된 에이전트 클라이언트 | 서비스 롤 |
 | `end_users` | 사업자의 최종 사용자 (외부 식별자만 저장) | 서비스 롤 |
 | `consents` | 사용자 × 에이전트별 허용 툴, 만료, 철회 | 서비스 롤 |
@@ -70,6 +78,6 @@ npx @modelcontextprotocol/inspector   # Streamable HTTP, URL: http://localhost:8
 ## MVP 로드맵
 
 - [x] **1주차**: 프로젝트 골격, 인증, 사업자 콘솔 기본 화면, DB 스키마
-- [ ] 2주차: OpenAPI 파서 → MCP 툴 변환, 원격 MCP 엔드포인트에 생성된 툴 연결
+- [x] 2주차: OpenAPI 파서 → MCP 툴 변환, 원격 MCP 엔드포인트에 생성된 툴 연결 (PII 마스킹도 미리 연결)
 - [ ] 3주차: OAuth 2.1 동의 화면, 토큰 발급·철회, PII 마스킹 미들웨어 연결
 - [ ] 4주차: 감사 로그 화면, 데모 서비스 연결, Claude에서 실제 호출 테스트, 랜딩 페이지

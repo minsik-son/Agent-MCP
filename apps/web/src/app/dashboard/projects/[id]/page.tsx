@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { DATA_REGIONS, type Project } from "@/lib/database.types";
+import { DATA_REGIONS, type ApiSpecRow, type Project, type ToolRow } from "@/lib/database.types";
 import { gatewayUrl } from "@/lib/env";
+import { BaseUrlForm } from "./base-url-form";
+import { SpecUpload } from "./spec-upload";
+import { ToolList } from "./tool-list";
 
-const SECTIONS = [
-  { title: "Tools", body: "Upload an OpenAPI spec to generate MCP tools, then switch each one on or off.", when: "Week 2" },
+const LATER = [
   { title: "Consents", body: "End users who connected an agent, what they allowed, and revocations.", when: "Week 3" },
   { title: "Audit log", body: "Every tool call with agent, user, result and masked PII counts.", when: "Week 4" },
 ];
@@ -13,9 +15,26 @@ const SECTIONS = [
 export default async function ProjectPage({ params }: PageProps<"/dashboard/projects/[id]">) {
   const { id } = await params;
   const { supabase } = await requireUser();
-  const { data } = await supabase.from("projects").select("*").eq("id", id).maybeSingle();
+  const [{ data }, { data: toolData }, { data: specData }] = await Promise.all([
+    supabase.from("projects").select("*").eq("id", id).maybeSingle(),
+    supabase
+      .from("tools")
+      .select("id, project_id, name, description, method, path, access, sensitivity, enabled")
+      .eq("project_id", id)
+      .order("path")
+      .order("method"),
+    supabase
+      .from("api_specs")
+      .select("id, version, title, spec_version, warnings, created_at")
+      .eq("project_id", id)
+      .order("version", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
   if (!data) notFound();
   const project = data as Project;
+  const tools = (toolData ?? []) as ToolRow[];
+  const spec = specData as ApiSpecRow | null;
 
   const mcpUrl = `${gatewayUrl.replace(/\/$/, "")}/mcp/${project.slug}`;
   const region = DATA_REGIONS.find((r) => r.value === project.data_region)?.label ?? project.data_region;
@@ -32,13 +51,19 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
           <dt className="text-stone-500">MCP server URL</dt>
           <dd className="mt-1 break-all font-mono">{mcpUrl}</dd>
         </div>
-        <div>
+        <div className="sm:col-span-3">
           <dt className="text-stone-500">API base URL</dt>
-          <dd className="mt-1 break-all">{project.upstream_base_url ?? "Not set"}</dd>
+          <dd className="mt-1">
+            <BaseUrlForm projectId={project.id} value={project.upstream_base_url} />
+          </dd>
         </div>
         <div>
           <dt className="text-stone-500">Data region</dt>
           <dd className="mt-1">{region}</dd>
+        </div>
+        <div>
+          <dt className="text-stone-500">API spec</dt>
+          <dd className="mt-1">{spec ? `${spec.title ?? "Untitled"} · v${spec.version}` : "Not uploaded"}</dd>
         </div>
         <div>
           <dt className="text-stone-500">Created</dt>
@@ -46,8 +71,22 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
         </div>
       </dl>
 
-      <div className="mt-8 grid gap-4 sm:grid-cols-3">
-        {SECTIONS.map((s) => (
+      <section className="mt-8 rounded-xl border border-stone-200 bg-white p-6">
+        <h2 className="text-lg font-medium">Tools</h2>
+        <div className="mt-4 grid gap-8 lg:grid-cols-[1fr_2fr]">
+          <SpecUpload projectId={project.id} hasSpec={Boolean(spec)} />
+          {tools.length > 0 ? (
+            <ToolList projectId={project.id} tools={tools} />
+          ) : (
+            <div className="rounded-lg border border-dashed border-stone-300 p-8 text-center text-sm text-stone-600">
+              No tools yet. Upload a spec to generate them.
+            </div>
+          )}
+        </div>
+      </section>
+
+      <div className="mt-8 grid gap-4 sm:grid-cols-2">
+        {LATER.map((s) => (
           <section key={s.title} className="rounded-xl border border-stone-200 bg-white p-5">
             <div className="flex items-center justify-between">
               <h2 className="font-medium">{s.title}</h2>

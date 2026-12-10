@@ -1,0 +1,87 @@
+openapi: 3.0.3
+info:
+  title: Maple Shop API
+  version: 1.0.0
+servers:
+  - url: https://api.mapleshop.example/v1
+paths:
+  /orders:
+    get:
+      operationId: listOrders
+      summary: List orders
+      description: Returns the signed-in customer's orders, newest first.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, shipped, delivered] }
+      responses:
+        "200": { description: OK }
+    post:
+      operationId: createOrder
+      summary: Place an order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewOrder" }
+      responses:
+        "201": { description: Created }
+  /orders/{orderId}:
+    parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: Get one order
+      responses:
+        "200": { description: OK }
+    delete:
+      operationId: cancel order!
+      parameters:
+        - name: X-Reason
+          in: header
+          schema: { type: string }
+        - name: session
+          in: cookie
+          schema: { type: string }
+      responses:
+        "204": { description: Cancelled }
+  /categories:
+    get:
+      operationId: listCategories
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Category" }
+components:
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      description: Max results
+      schema: { type: integer, default: 20 }
+  schemas:
+    NewOrder:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/LineItem" }
+        note: { type: string }
+    LineItem:
+      type: object
+      properties:
+        sku: { type: string }
+        quantity: { type: integer, minimum: 1 }
+    Category:
+      type: object
+      properties:
+        name: { type: string }
+        children:
+          type: array
+          items: { $ref: "#/components/schemas/Category" }

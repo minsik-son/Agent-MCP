@@ -20,3 +20,24 @@ export const DATA_REGIONS: { value: DataRegion; label: string }[] = [
   { value: "us", label: "United States" },
   { value: "kr", label: "South Korea" },
 ];
+
+export interface ToolRow {
+  id: string;
+  project_id: string;
+  name: string;
+  description: string | null;
+  method: string;
+  path: string;
+  access: "read" | "write";
+  sensitivity: "low" | "medium" | "high";
+  enabled: boolean;
+}
+
+export interface ApiSpecRow {
+  id: string;
+  version: number;
+  title: string | null;
+  spec_version: string | null;
+  warnings: string[];
+  created_at: string;
+}

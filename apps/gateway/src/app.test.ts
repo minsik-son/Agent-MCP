@@ -1,26 +1,76 @@
 import type { AddressInfo } from "node:net";
-import type { Server } from "node:http";
+import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { createApp } from "./app.ts";
-import { InMemoryProjectStore } from "./projects.ts";
+import { createApp, type AppConfig } from "./app.ts";
+import { InMemoryStore, type GatewayToolRow } from "./store.ts";
 
-let server: Server;
+const config: AppConfig = {
+  HOST: "127.0.0.1",
+  ALLOWED_HOSTS: undefined,
+  ALLOW_PRIVATE_UPSTREAMS: true, // the fake API below runs on localhost
+  UPSTREAM_TIMEOUT_MS: 5_000,
+  UPSTREAM_MAX_RESPONSE_BYTES: 100_000,
+};
+
+const getOrder: GatewayToolRow = {
+  name: "getOrder",
+  description: "Get one order",
+  method: "GET",
+  path: "/orders/{orderId}",
+  inputSchema: { type: "object", properties: { orderId: { type: "string" } }, required: ["orderId"] },
+  access: "read",
+  binding: { params: [{ arg: "orderId", name: "orderId", in: "path", required: true }] },
+};
+
+const listen = (server: Server) =>
+  new Promise<string>((resolve) =>
+    server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)),
+  );
+const close = (server: Server) => new Promise<void>((resolve) => server.close(() => resolve()));
+
+let fakeApi: Server;
+let gateway: Server;
 let baseUrl: string;
+const upstreamCalls: string[] = [];
 
 beforeAll(async () => {
-  const app = createApp(
-    { HOST: "127.0.0.1", ALLOWED_HOSTS: undefined },
-    new InMemoryProjectStore([{ id: "p1", slug: "demo", name: "Demo Shop" }]),
-  );
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", () => resolve());
+  // A stand-in for the business's real API.
+  fakeApi = createServer((req, res) => {
+    upstreamCalls.push(`${req.method} ${req.url}`);
+    res.setHeader("content-type", "application/json");
+    if (req.url === "/v1/orders/42") {
+      res.end(JSON.stringify({ id: "42", status: "shipped", customer: { email: "jane@example.com", phone: "604-555-1234" } }));
+    } else {
+      res.statusCode = 404;
+      res.end(JSON.stringify({ error: "not found" }));
+    }
   });
-  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const apiUrl = await listen(fakeApi);
+
+  const store = new InMemoryStore(
+    [
+      { id: "p1", slug: "demo", name: "Demo Shop", upstreamBaseUrl: null },
+      { id: "p2", slug: "shop", name: "Maple Shop", upstreamBaseUrl: `${apiUrl}/v1` },
+    ],
+    { p2: [getOrder] },
+  );
+  gateway = createApp(config, store).listen(0, "127.0.0.1");
+  await new Promise((r) => gateway.once("listening", r));
+  baseUrl = `http://127.0.0.1:${(gateway.address() as AddressInfo).port}`;
 });
 
-afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+afterAll(async () => {
+  await close(gateway);
+  await close(fakeApi);
+});
+
+async function connect(slug: string) {
+  const client = new Client({ name: "test-client", version: "0.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp/${slug}`)));
+  return client;
+}
 
 describe("gateway", () => {
   it("reports health", async () => {
@@ -29,15 +79,50 @@ describe("gateway", () => {
     expect(await res.json()).toMatchObject({ status: "ok" });
   });
 
-  it("serves a project's MCP endpoint over Streamable HTTP", async () => {
-    const client = new Client({ name: "test-client", version: "0.0.0" });
-    await client.connect(new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp/demo`)));
-
+  it("offers the status tool while no tools are enabled", async () => {
+    const client = await connect("demo");
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name)).toEqual(["gateway_status"]);
-
     const result = await client.callTool({ name: "gateway_status", arguments: {} });
     expect(JSON.stringify(result.content)).toContain('\\"status\\":\\"ok\\"');
+    await client.close();
+  });
+
+  it("lists the project's enabled tools with their schemas", async () => {
+    const client = await connect("shop");
+    const { tools } = await client.listTools();
+    expect(tools).toHaveLength(1);
+    expect(tools[0]).toMatchObject({
+      name: "getOrder",
+      inputSchema: { type: "object", required: ["orderId"] },
+      annotations: { readOnlyHint: true },
+    });
+    await client.close();
+  });
+
+  it("calls the real API and masks personal data in the response", async () => {
+    const client = await connect("shop");
+    const result = await client.callTool({ name: "getOrder", arguments: { orderId: "42" } });
+    expect(result.isError).toBeFalsy();
+    const text = (result.content as { text: string }[])[0]!.text;
+    expect(JSON.parse(text)).toEqual({
+      id: "42",
+      status: "shipped",
+      customer: { email: "[REDACTED:email]", phone: "[REDACTED:phone]" },
+    });
+    expect(upstreamCalls).toContain("GET /v1/orders/42");
+    await client.close();
+  });
+
+  it("turns API errors and bad arguments into tool errors", async () => {
+    const client = await connect("shop");
+    const notFound = await client.callTool({ name: "getOrder", arguments: { orderId: "7" } });
+    expect(notFound.isError).toBe(true);
+    expect(JSON.stringify(notFound.content)).toContain("HTTP 404");
+
+    const missing = await client.callTool({ name: "getOrder", arguments: {} });
+    expect(missing.isError).toBe(true);
+    expect(JSON.stringify(missing.content)).toContain("orderId");
     await client.close();
   });
 
