@@ -12,7 +12,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -28,7 +28,7 @@ jobs:
   secrets:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: gitleaks
@@ -52,7 +52,7 @@ jobs:
       matrix:
         app: [gateway, auth]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker build -f apps/${{ matrix.app }}/Dockerfile -t agent-gate-${{ matrix.app }} .
 
   # Deploys main to Fly.io once the repository variable FLY_DEPLOY is "true" and the
@@ -67,7 +67,7 @@ jobs:
       matrix:
         app: [auth, gateway]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: superfly/flyctl-actions/setup-flyctl@1.6
       - run: flyctl deploy --config fly.${{ matrix.app }}.toml --remote-only --wait-timeout 300
         env:
