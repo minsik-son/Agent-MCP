@@ -1,0 +1,46 @@
+# Agent Gate gateway on Fly.io (PR-17, ADR-5). Deploy from the repository root:
+#   fly deploy --config fly.gateway.toml
+# Region: Toronto (yyz). Fly retired Montreal (yul), which the design named; both are in Canada.
+# Secrets (fly secrets set --config fly.gateway.toml ...): see docs/deploy.md.
+app = "agent-gate-gateway-ca"
+primary_region = "yyz"
+
+[build]
+  dockerfile = "apps/gateway/Dockerfile"
+
+[deploy]
+  strategy = "rolling"
+
+[env]
+  NODE_ENV = "production"
+  HOST = "0.0.0.0"
+  PORT = "8787"
+  GATEWAY_PUBLIC_URL = "https://mcp-ca.agentgate.example"
+  AUTH_ISSUER = "https://auth-ca.agentgate.example"
+  ALLOWED_HOSTS = "mcp-ca.agentgate.example"
+  RATE_LIMIT_CONSENT_PER_MIN = "60"
+  RATE_LIMIT_PROJECT_PER_MIN = "600"
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  # Two machines always on (ADR-5): no cold starts, one can restart while the other serves.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 2
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 200
+    hard_limit = 250
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "15s"
+    timeout = "3s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

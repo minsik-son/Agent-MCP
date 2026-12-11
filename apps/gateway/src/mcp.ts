@@ -47,6 +47,8 @@ export interface Caller {
   audit(entry: CallAudit): void;
   /** Per-call approval for write tools (PR-21). */
   approvals: ApprovalPort;
+  /** Takes one call from the consent's and the project's limits (PR-17): null if allowed, else seconds to wait. */
+  rateLimit(): number | null;
 }
 
 /** The key under which the approval link travels in an input_required result. */
@@ -142,6 +144,12 @@ export function buildMcpServer(
       return finish(errorResult(`Unknown tool "${safeToolName(name)}".`), "denied", "unknown_tool");
     }
     if (!project.upstreamBaseUrl) return finish(errorResult("This project has no API base URL configured yet."), "error", "no_base_url");
+
+    // D-3 step 6: limits are checked before anything is built or sent.
+    const wait = caller.rateLimit();
+    if (wait !== null) {
+      return finish(errorResult(`Too many requests. Try again in ${wait} seconds.`), "denied", "rate_limited");
+    }
 
     try {
       const request = buildUpstreamRequest(project.upstreamBaseUrl, tool, args, { subject: caller.subject });

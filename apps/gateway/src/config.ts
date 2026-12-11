@@ -34,6 +34,9 @@ const schema = z
       .default("false")
       .transform((v) => v === "true"),
     UPSTREAM_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
+    /** Default call limits per instance (PR-17): per consent and per project, per minute. */
+    RATE_LIMIT_CONSENT_PER_MIN: z.coerce.number().int().positive().default(60),
+    RATE_LIMIT_PROJECT_PER_MIN: z.coerce.number().int().positive().default(600),
     UPSTREAM_MAX_RESPONSE_BYTES: z.coerce
       .number()
       .int()
@@ -53,6 +56,10 @@ const schema = z
   .refine((c) => c.NODE_ENV !== "production" || !!c.ASSERTION_JWKS, {
     message: "ASSERTION_JWKS is required in production.",
     path: ["ASSERTION_JWKS"],
+  })
+  .refine((c) => c.NODE_ENV !== "production" || (!!c.SUPABASE_URL && !!c.SUPABASE_SERVICE_ROLE_KEY), {
+    message: "SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required in production (no in-memory demo store).",
+    path: ["SUPABASE_URL"],
   })
   .refine((c) => c.NODE_ENV !== "production" || !!c.AG_KEK_V1, {
     message: "AG_KEK_V1 is required in production (static upstream headers are encrypted with it).",

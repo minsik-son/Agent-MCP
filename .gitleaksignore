@@ -1,0 +1,2 @@
+# A fixed, made-up HS256 handoff secret used only by the demo shop's in-process test (PR-16).
+13b238b6ad6308106c228e774056d7c2260bcf8b:apps/demo-shop/src/e2e.test.ts:generic-api-key:51

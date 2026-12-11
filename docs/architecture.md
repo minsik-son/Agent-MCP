@@ -1227,3 +1227,12 @@ PR #2는 그대로 머지하지 않는다. 아래 4건을 같은 브랜치에 �
   - 완료 기준의 「A의 토큰으로는 A의 주문만」은 프로세스 안 수용 테스트(`apps/demo-shop/src/e2e.test.ts`)로 확인한다: 데모 스펙 → `parseSpec`·`generateTools`(경고 0) → 실제 게이트웨이 → 실제 assertion → 데모 API. 응답에서 이메일·전화·주소가 마스킹되고, 쓰기 툴은 승인 후에만 실행된다.
   - PR-09에서 미뤘던 ES256 handoff를 이 테스트에서 apps/auth의 `verifyHandoff`(6항목)로 확인했다(로컬 JWKS URL, safeFetch의 사설망 허용).
   - 아직 못 한 것: 「콘솔에 올리고 15분 안에 ready」는 Supabase가 있는 환경에서 사람이 따라 하는 절차로 남겼다(`docs/demo-shop.md`). 실제 Auth0/Clerk 테넌트로 OIDC 커넥터를 확인하는 일(PR-19 메모)은 테넌트가 필요해 배포 뒤(PR-17·18)로 넘긴다.
+- **PR-17 (2026-12-10)**: 배포 준비와 기본 한도 (B-09, B-23, B-25). 절차는 `docs/deploy.md`.
+  - **지역 변경**: Fly.io가 몬트리올(`yul`)을 폐지해(지역 통합, 현재 목록에 없음) Fly 앱은 토론토(`yyz`)에 둔다. 모두 캐나다 안이고 DB는 그대로 Supabase `ca-central-1`(몬트리올)이다. ADR-5·ADR-6과 F절의 「몬트리올 단일 셀」은 「캐나다 단일 셀(DB 몬트리올, 앱 토론토)」로 읽는다. 퀘벡 Law 25 자료(PR-18)에는 처리 위치를 토론토로 적는다.
+  - `apps/gateway/Dockerfile`, `apps/auth/Dockerfile`: 저장소 루트에서 빌드, 운영 의존성만 설치, 빌드 단계 없이 TypeScript를 그대로 실행, 테스트 파일 제거, `node` 사용자. 로컬 Docker에서 두 이미지를 빌드하고 운영 설정으로 띄워 `/healthz` 200을 확인했다.
+  - `fly.gateway.toml`, `fly.auth.toml`: `yyz`, 상시 2대(`min_machines_running = 2`, 자동 중지 끔), `/healthz` 검사, rolling 배포. 도메인은 아직 `agentgate.example` 자리표시자다.
+  - CI: gitleaks(푸시·PR 범위의 커밋 검사, PR-16 테스트의 가짜 비밀 하나는 `.gitleaksignore`), 두 이미지 빌드, 그리고 `main` 푸시 때 저장소 변수 `FLY_DEPLOY=true`와 비밀 `FLY_API_TOKEN`이 있을 때만 도는 배포(auth → gateway 순).
+  - 한도: `apps/gateway/src/rate-limit.ts` 토큰 버킷(동의당 분당 60, 프로젝트당 600, 환경 변수로 조정). 둘 중 하나라도 비면 아무것도 차감하지 않고 툴 오류 + 감사 `denied`/`rate_limited`. 인스턴스별이라 2대면 최대 2배(PR-22에서 공유 카운터).
+  - 게이트웨이도 운영에서 Supabase 설정이 없으면 기동을 거부한다(전에는 메모리 데모 저장소로 떴다). auth는 이미 그랬다.
+  - B-23: `docs/security/supabase-settings.md`에 운영 기준(확인 메일, 최소 8자, 유출 비밀번호 차단(Pro 요금제 필요), TOTP MFA, URL, 키 위치)을 적고, 로컬 `supabase/config.jsonc`도 같은 값으로 맞췄다(유출 비밀번호 검사는 로컬에 없음). 콘솔의 MFA 입력 단계는 아직 없다.
+  - 아직 못 한 것: 실제 Fly 앱 생성·비밀 설정·첫 배포와 운영 Supabase 설정 확인은 계정이 있는 사람이 해야 한다(완료 기준의 「yul에 2대씩 뜨고 /healthz 200」, 「운영 설정이 문서와 일치」).

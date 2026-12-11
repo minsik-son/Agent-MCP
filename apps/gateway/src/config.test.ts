@@ -6,6 +6,8 @@ const HTTPS = {
   AUTH_ISSUER: "https://auth-ca.example",
   ASSERTION_JWKS: '{"keys":[]}',
   AG_KEK_V1: Buffer.alloc(32, 1).toString("base64"),
+  SUPABASE_URL: "https://project.supabase.co",
+  SUPABASE_SERVICE_ROLE_KEY: "service-role",
 };
 
 describe("loadConfig", () => {
@@ -18,6 +20,10 @@ describe("loadConfig", () => {
       /not allowed when NODE_ENV=production/,
     );
     expect(loadConfig({ NODE_ENV: "production", ...HTTPS }).ALLOW_PRIVATE_UPSTREAMS).toBe(false);
+  });
+
+  it("requires Supabase in production", () => {
+    expect(() => loadConfig({ NODE_ENV: "production", ...HTTPS, SUPABASE_URL: undefined })).toThrow(/SUPABASE_URL/);
   });
 
   it("requires the assertion keys and the KEK in production", () => {
