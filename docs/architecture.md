@@ -1236,3 +1236,8 @@ PR #2는 그대로 머지하지 않는다. 아래 4건을 같은 브랜치에 �
   - 게이트웨이도 운영에서 Supabase 설정이 없으면 기동을 거부한다(전에는 메모리 데모 저장소로 떴다). auth는 이미 그랬다.
   - B-23: `docs/security/supabase-settings.md`에 운영 기준(확인 메일, 최소 8자, 유출 비밀번호 차단(Pro 요금제 필요), TOTP MFA, URL, 키 위치)을 적고, 로컬 `supabase/config.jsonc`도 같은 값으로 맞췄다(유출 비밀번호 검사는 로컬에 없음). 콘솔의 MFA 입력 단계는 아직 없다.
   - 아직 못 한 것: 실제 Fly 앱 생성·비밀 설정·첫 배포와 운영 Supabase 설정 확인은 계정이 있는 사람이 해야 한다(완료 기준의 「yul에 2대씩 뜨고 /healthz 200」, 「운영 설정이 문서와 일치」).
+- **PR-18 (2026-12-11)**: 랜딩, 문서, 수용 기록.
+  - 콘솔 랜딩(`apps/web/src/app/page.tsx`)을 단계·기능·FAQ·CTA로 다시 썼고, 공개 `/security` 페이지(저장하는 것·안 하는 것, 보호 방식, 하위 처리자와 위치, DPA·72시간 통지)를 더했다. 둘 다 F절의 사실만 쓴다.
+  - 동의 화면에 F절이 요구한 국외 이전 문구(「결과는 <클라이언트>로 보내지며 캐나다 밖에 보관될 수 있다」, en/fr)를 넣었다.
+  - 문서: `docs/quickstart.md`(사업자용, 스펙·로그인 연결·assertion 검증 코드·런칭 체크리스트), `docs/security/`(`subprocessors.md`, `incident-response.md`(72시간 통지, 사고 기록부), `access.md`(접근 목록·분기 검토), `pia-package.md`(Law 25 영향평가용 정보), 기존 `supabase-settings.md`), `docs/legal/dpa-template.md`(**변호사 검토 전 초안**, CCPA 서비스 제공자 조항 포함), `.github/dependabot.yml`.
+  - `docs/acceptance.md`: 수용 시나리오 7단계마다 지금 CI에서 통과하는 자동 테스트를 대응시켰다. claude.ai·Claude Code 실제 실행은 공개 배포(https)가 있어야 해서 아직 비어 있다. 완료 기준의 「claude.ai와 Claude Code에서 통과」는 배포 후 이 표를 채워야 끝난다.

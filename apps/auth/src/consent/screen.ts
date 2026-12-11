@@ -89,6 +89,7 @@ ${
 ${groups}
 <p>${duration}</p>
 <p class="muted">${escapeHtml(m.masking)}</p>
+<p class="muted">${escapeHtml(m.transfer(s.clientName))}</p>
 <div class="actions"><button class="primary" type="submit">${escapeHtml(m.allow)}</button></div>
 </form>`
     : `<p>${escapeHtml(m.noTools)}</p>`

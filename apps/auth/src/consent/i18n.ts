@@ -32,6 +32,8 @@ export interface Messages {
   duration: string;
   days: (n: number) => string;
   masking: string;
+  /** F: results leave Agent Gate for the assistant the user chose, wherever it runs. */
+  transfer: (client: string) => string;
   allow: string;
   deny: string;
   revokeHint: string;
@@ -56,6 +58,7 @@ const en: Messages = {
   duration: "Allow for",
   days: (n) => (n === 1 ? "1 day" : n === 365 ? "1 year" : `${n} days`),
   masking: "Personal details such as email addresses and phone numbers are masked before the app sees them.",
+  transfer: (client) => `Results are sent to ${client}, which may keep them outside Canada under its own terms.`,
   allow: "Allow",
   deny: "Deny",
   revokeHint: "You can turn off this access at any time.",
@@ -81,6 +84,7 @@ const fr: Messages = {
   days: (n) => (n === 1 ? "1 jour" : n === 365 ? "1 an" : `${n} jours`),
   masking:
     "Les renseignements personnels comme les adresses courriel et les numéros de téléphone sont masqués avant que l’application les voie.",
+  transfer: (client) => `Les résultats sont envoyés à ${client}, qui peut les conserver hors du Canada selon ses propres conditions.`,
   allow: "Autoriser",
   deny: "Refuser",
   revokeHint: "Vous pouvez retirer cet accès en tout temps.",
