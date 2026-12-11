@@ -1,4 +1,4 @@
-# Agent Gate — 작업 가이드
+# Vestibule (구 Agent Gate) — 작업 가이드
 
 - **설계 기준은 `docs/architecture.md`** 입니다. 새 작업은 그 문서 G절의 PR 순서와 완료 기준을 따르고, H절(하지 말 것)을 어기는 제안은 문서를 먼저 고치기 전에는 받아들이지 않습니다.
 

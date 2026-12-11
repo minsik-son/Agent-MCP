@@ -1,5 +1,5 @@
 /**
- * The demo shop's OpenAPI document: what the business uploads to the Agent Gate
+ * The demo shop's OpenAPI document: what the business uploads to the Vestibule
  * console. `x-agent-gate-pii` marks tell the gateway which response fields are
  * personal information (ADR-7), on top of its own detectors.
  */
@@ -45,7 +45,7 @@ const orderId = {
 };
 
 const errors = {
-  "401": { description: "The request did not carry a valid Agent Gate user assertion." },
+  "401": { description: "The request did not carry a valid Vestibule user assertion." },
   "404": { description: "No such order for this customer." },
 };
 
@@ -55,7 +55,7 @@ export function openApiDocument(publicUrl: string): Record<string, unknown> {
     info: {
       title: "Maple Tea Co. API",
       version: "1.0.0",
-      description: "Demo store API for Agent Gate. Every call acts for the signed-in customer named in the user assertion.",
+      description: "Demo store API for Vestibule. Every call acts for the signed-in customer named in the user assertion.",
     },
     servers: [{ url: `${publicUrl}/api` }],
     paths: {

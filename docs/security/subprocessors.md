@@ -1,6 +1,6 @@
 # Subprocessors and data locations
 
-Agent Gate stores and processes customer data only in Canada. Last reviewed: 2026-12-11.
+Vestibule stores and processes customer data only in Canada. Last reviewed: 2026-12-11.
 
 | Subprocessor | What they do for us | Data they hold | Location | Security reports |
 | --- | --- | --- | --- | --- |

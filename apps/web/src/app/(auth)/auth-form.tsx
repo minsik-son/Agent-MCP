@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import type { AuthState } from "./actions";
+import { Logo } from "../logo";
 
 type Props = {
   mode: "login" | "signup";
@@ -15,9 +16,9 @@ export function AuthForm({ mode, action, next }: Props) {
   const isLogin = mode === "login";
 
   return (
-    <div className="mx-auto w-full max-w-sm">
-      <Link href="/" className="text-sm text-stone-500 hover:text-stone-900">
-        ← Agent Gate
+    <div className="mx-auto w-full max-w-sm rounded-2xl border border-line bg-surface p-8">
+      <Link href="/" aria-label="Back to Vestibule home">
+        <Logo />
       </Link>
       <h1 className="mt-6 text-2xl font-semibold">{isLogin ? "Sign in" : "Create your account"}</h1>
 
@@ -30,7 +31,7 @@ export function AuthForm({ mode, action, next }: Props) {
             type="email"
             autoComplete="email"
             required
-            className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2"
+            className="mt-1 w-full rounded-md border border-line-strong bg-bg px-3 py-2"
           />
         </label>
         <label className="block text-sm">
@@ -41,25 +42,25 @@ export function AuthForm({ mode, action, next }: Props) {
             autoComplete={isLogin ? "current-password" : "new-password"}
             minLength={8}
             required
-            className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2"
+            className="mt-1 w-full rounded-md border border-line-strong bg-bg px-3 py-2"
           />
         </label>
 
-        {state?.error && <p className="text-sm text-red-600">{state.error}</p>}
-        {state?.message && <p className="text-sm text-green-700">{state.message}</p>}
+        {state?.error && <p className="text-sm text-danger">{state.error}</p>}
+        {state?.message && <p className="text-sm text-ok">{state.message}</p>}
 
         <button
           type="submit"
           disabled={pending}
-          className="w-full rounded-md bg-stone-900 px-3 py-2 text-sm font-medium text-white hover:bg-stone-700 disabled:opacity-60"
+          className="w-full rounded-md bg-fg px-3 py-2 text-sm font-medium text-bg hover:bg-fg/85 disabled:opacity-60"
         >
           {pending ? "Please wait…" : isLogin ? "Sign in" : "Create account"}
         </button>
       </form>
 
-      <p className="mt-6 text-sm text-stone-600">
-        {isLogin ? "New to Agent Gate? " : "Already have an account? "}
-        <Link href={isLogin ? "/signup" : "/login"} className="font-medium text-stone-900 underline">
+      <p className="mt-6 text-sm text-muted">
+        {isLogin ? "New to Vestibule? " : "Already have an account? "}
+        <Link href={isLogin ? "/signup" : "/login"} className="font-medium text-fg underline">
           {isLogin ? "Create an account" : "Sign in"}
         </Link>
       </p>

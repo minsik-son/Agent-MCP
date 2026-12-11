@@ -137,7 +137,7 @@ export function internalRoutes(store: AuthStore, opts: InternalOptions): Router 
     .trim()
     .toLowerCase()
     .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "Use letters, digits and dashes only.")
-    .refine((n) => n === "authorization" || !isForbiddenHeader(n), "Agent Gate sets this header itself.");
+    .refine((n) => n === "authorization" || !isForbiddenHeader(n), "Vestibule sets this header itself.");
   const upstreamAuthBody = z.discriminatedUnion("mode", [
     z.object({ mode: z.literal("assertion_bearer") }),
     z.object({

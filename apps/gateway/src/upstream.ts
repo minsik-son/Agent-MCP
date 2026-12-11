@@ -39,7 +39,7 @@ export interface UpstreamResult {
 export class MaskingFailedError extends UpstreamError {
   constructor(httpStatus: number) {
     super(
-      "Agent Gate withheld this response because it could not check it for personal information. Try again, or ask for less data.",
+      "Vestibule withheld this response because it could not check it for personal information. Try again, or ask for less data.",
       "masking_failed",
       httpStatus,
     );

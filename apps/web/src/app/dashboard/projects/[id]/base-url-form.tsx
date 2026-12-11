@@ -16,17 +16,17 @@ export function BaseUrlForm({ projectId, value }: { projectId: string; value: st
         type="url"
         defaultValue={value ?? ""}
         placeholder="https://api.example.com"
-        className="min-w-0 flex-1 rounded-md border border-stone-300 bg-white px-3 py-1.5 text-sm"
+        className="min-w-0 flex-1 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm"
       />
       <button
         type="submit"
         disabled={pending}
-        className="rounded-md border border-stone-300 px-3 py-1.5 text-sm hover:bg-stone-100 disabled:opacity-60"
+        className="rounded-md border border-line-strong px-3 py-1.5 text-sm hover:bg-hover disabled:opacity-60"
       >
         Save
       </button>
-      {state?.error && <span className="w-full text-sm text-red-600">{state.error}</span>}
-      {state?.saved && <span className="text-sm text-green-700">Saved</span>}
+      {state?.error && <span className="w-full text-sm text-danger">{state.error}</span>}
+      {state?.saved && <span className="text-sm text-ok">Saved</span>}
     </form>
   );
 }

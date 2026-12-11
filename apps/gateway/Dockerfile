@@ -1,4 +1,4 @@
-# Agent Gate gateway (PR-17). Build from the repository root:
+# Vestibule gateway (PR-17). Build from the repository root:
 #   docker build -f apps/gateway/Dockerfile -t agent-gate-gateway .
 # Runs the TypeScript sources directly with Node's type stripping (no build step).
 FROM node:22.23-bookworm-slim AS deps

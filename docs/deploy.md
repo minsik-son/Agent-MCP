@@ -1,4 +1,4 @@
-# Deploying Agent Gate (PR-17)
+# Deploying Vestibule (PR-17)
 
 Two Fly.io apps in Toronto (`yyz`), two machines each, and the console on Vercel.
 The design named Montreal (`yul`), which Fly has retired; Toronto keeps everything

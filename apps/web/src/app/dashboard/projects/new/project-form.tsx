@@ -4,7 +4,7 @@ import { useActionState } from "react";
 import { DATA_REGIONS } from "@/lib/database.types";
 import { createProject } from "./actions";
 
-const input = "mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2";
+const input = "mt-1 w-full rounded-md border border-line-strong bg-surface px-3 py-2";
 
 export function ProjectForm() {
   const [state, action, pending] = useActionState(createProject, undefined);
@@ -17,7 +17,7 @@ export function ProjectForm() {
       </label>
       <label className="block text-sm">
         <span className="font-medium">Slug</span>
-        <span className="ml-2 text-stone-500">optional, used in your MCP URL</span>
+        <span className="ml-2 text-subtle">optional, used in your MCP URL</span>
         <input name="slug" placeholder="maple-shop" className={input} />
       </label>
       <label className="block text-sm">
@@ -35,12 +35,12 @@ export function ProjectForm() {
         </select>
       </label>
 
-      {state?.error && <p className="text-sm text-red-600">{state.error}</p>}
+      {state?.error && <p className="text-sm text-danger">{state.error}</p>}
 
       <button
         type="submit"
         disabled={pending}
-        className="rounded-md bg-stone-900 px-4 py-2 text-sm font-medium text-white hover:bg-stone-700 disabled:opacity-60"
+        className="rounded-md bg-fg px-4 py-2 text-sm font-medium text-bg hover:bg-fg/85 disabled:opacity-60"
       >
         {pending ? "Creating…" : "Create project"}
       </button>

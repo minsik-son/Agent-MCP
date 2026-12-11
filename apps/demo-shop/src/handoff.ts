@@ -1,5 +1,5 @@
 /**
- * Signed handoff (ADR-1): the page Agent Gate sends a customer to when an AI
+ * Signed handoff (ADR-1): the page Vestibule sends a customer to when an AI
  * assistant asks to connect. The customer signs in here as usual, then this shop
  * signs a 60-second JWT saying who they are and sends the browser back.
  */
@@ -9,14 +9,14 @@ import { exportJWK, importJWK, SignJWT, type JWK } from "jose";
 export interface HandoffSigner {
   alg: "HS256" | "ES256";
   sign(claims: { sub: string; agRequest: string }): Promise<string>;
-  /** ES256 only: the public keys Agent Gate checks the token with. */
+  /** ES256 only: the public keys Vestibule checks the token with. */
   publicJwks(): Promise<{ keys: JWK[] }>;
 }
 
 export interface HandoffSettings {
   /** The project's slug: `iss`. */
   slug: string;
-  /** Agent Gate's issuer: `aud`. */
+  /** Vestibule's issuer: `aud`. */
   audience: string;
   /** HS256: the secret from the console, used as UTF-8 text. */
   secret?: string;

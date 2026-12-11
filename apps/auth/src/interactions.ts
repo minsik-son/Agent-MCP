@@ -97,7 +97,7 @@ export function interactionRoutes(provider: Provider, store: AuthStore, opts: In
         return;
       }
       if (!opts.devLoginStub) {
-        res.status(503).type("html").send(page("Sign-in unavailable", "<h1>Sign-in is not set up yet</h1><p>This business has not connected its sign-in to Agent Gate yet.</p>"));
+        res.status(503).type("html").send(page("Sign-in unavailable", "<h1>Sign-in is not set up yet</h1><p>This business has not connected its sign-in to Vestibule yet.</p>"));
         return;
       }
       res.type("html").send(

@@ -1,4 +1,4 @@
-# Agent Gate quickstart
+# Vestibule quickstart
 
 Open your API to AI assistants in about an hour. You need an OpenAPI 3.x spec, a way
 for your customers to sign in (your own login or an OpenID Connect provider such as
@@ -27,11 +27,11 @@ On the project page, upload your spec (JSON or YAML, up to 2 MB).
     x-agent-gate-pii: mask   # mask | allow | drop
   ```
 
-  Agent Gate also masks emails, phone numbers, card numbers, SINs, SSNs and similar
+  Vestibule also masks emails, phone numbers, card numbers, SINs, SSNs and similar
   values it detects, even without marks. You can add rules under **Personal data masking**.
 
 - If a path or query parameter is the user's own id (`userId`, `customerId`, …), confirm it
-  under **User ID parameters**. Agent Gate then fills it from the signed-in customer and
+  under **User ID parameters**. Vestibule then fills it from the signed-in customer and
   ignores whatever the agent sends.
 
 ## 3. Connect your sign-in
@@ -40,7 +40,7 @@ Under **End-user sign-in**, choose one:
 
 ### Signed handoff (any login)
 
-Agent Gate sends the customer's browser to your **connect URL** with `?ag_request=<id>`.
+Vestibule sends the customer's browser to your **connect URL** with `?ag_request=<id>`.
 Your page makes sure they are signed in, then signs a short JWT and redirects back:
 
 ```ts
@@ -61,7 +61,7 @@ app.get("/agent-gate/connect", requireLogin, async (req, res) => {
 ```
 
 Create the handoff secret in the console (it is shown once). If you prefer not to share a
-secret, use ES256 and give Agent Gate your public JWKS URL instead.
+secret, use ES256 and give Vestibule your public JWKS URL instead.
 
 ### OpenID Connect (Auth0, Clerk, Okta, Cognito, …)
 
@@ -71,7 +71,7 @@ and client secret in the console. The ID token's `sub` becomes the customer's id
 
 ## 4. Check who is asking, on your API
 
-Every call from Agent Gate carries a signed **user assertion**, by default as
+Every call from Vestibule carries a signed **user assertion**, by default as
 `Authorization: Bearer <JWT>`. Verify it and use `sub` as the signed-in customer:
 
 ```ts
@@ -88,12 +88,12 @@ export async function agentGateUser(req) {
     algorithms: ["ES256"],
     maxTokenAge: "120s",
   });
-  return payload.sub; // the id your sign-in gave Agent Gate
+  return payload.sub; // the id your sign-in gave Vestibule
 }
 ```
 
 The assertion also carries `client_id` (which assistant), `tool`, `consent_id` and a
-unique `jti` that matches the request id in your Agent Gate audit log. If your API
+unique `jti` that matches the request id in your Vestibule audit log. If your API
 needs its own API key, switch **How your API knows the user** to the
 `Agent-Gate-Assertion` header and store the key there; it is encrypted and sent with every call.
 
@@ -115,4 +115,4 @@ lands on the consent screen, where they choose tools and a time period.
 - [ ] Personal fields in responses are marked or covered by masking rules.
 - [ ] Your API rejects calls without a valid assertion, and only returns the `sub` customer's data.
 - [ ] Your handoff never puts an email in `sub`.
-- [ ] Your privacy policy names Agent Gate as a service provider (see `docs/legal/dpa-template.md`).
+- [ ] Your privacy policy names Vestibule as a service provider (see `docs/legal/dpa-template.md`).

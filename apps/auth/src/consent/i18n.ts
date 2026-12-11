@@ -32,7 +32,7 @@ export interface Messages {
   duration: string;
   days: (n: number) => string;
   masking: string;
-  /** F: results leave Agent Gate for the assistant the user chose, wherever it runs. */
+  /** F: results leave Vestibule for the assistant the user chose, wherever it runs. */
   transfer: (client: string) => string;
   allow: string;
   deny: string;
