@@ -1,21 +1,23 @@
 @import "tailwindcss";
 
 /*
- * Vestibule design tokens. Dark, monochrome, one green accent.
+ * Vestibule design tokens. Dark, cool neutrals, one cobalt accent.
+ * Status colors (ok/warn/danger/info) are separate from the accent.
  * Use the semantic names (bg-surface, text-muted, border-line, bg-fg text-bg …)
  * instead of raw palette colors so every screen stays in one system.
  */
 :root {
-  --bg: #0a0a0a;
-  --surface: #111111;
-  --surface-2: #1a1a1a;
-  --hover: #1f1f1f;
-  --line: #262626;
-  --line-strong: #3a3a3a;
-  --fg: #ededed;
-  --muted: #a1a1a1;
-  --subtle: #8f8f8f;
-  --accent: #3dd68c;
+  --bg: #08090d;
+  --surface: #0f1117;
+  --surface-2: #161925;
+  --hover: #1b1f2c;
+  --line: #23263a;
+  --line-strong: #363a52;
+  --fg: #eef0f6;
+  --muted: #a3a8bb;
+  --subtle: #8a90a6;
+  --accent: #6b8cff;
+  --accent-strong: #4f74ff;
   --ok: #3dd68c;
   --warn: #f5a524;
   --danger: #f87171;
@@ -34,6 +36,8 @@
   --color-muted: var(--muted);
   --color-subtle: var(--subtle);
   --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
   --color-ok: var(--ok);
   --color-ok-soft: color-mix(in srgb, var(--ok) 14%, transparent);
   --color-warn: var(--warn);
@@ -60,6 +64,11 @@ select,
 textarea {
   background-color: var(--surface);
   color: var(--fg);
+}
+
+/* Soft cobalt light at the top of the landing hero. */
+.hero-glow {
+  background: radial-gradient(ellipse 60% 50% at 50% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%);
 }
 
 /* Faint grid behind the landing hero. */

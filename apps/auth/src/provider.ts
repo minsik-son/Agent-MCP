@@ -166,7 +166,7 @@ const escapeHtml = (s: string) =>
  * System fonts only, so no third party learns who opened the page.
  */
 const PAGE_CSS = [
-  ":root{color-scheme:light;--fg:#171717;--muted:#525252;--line:#e5e5e5;--bg:#fafafa;--accent:#0f9d58}",
+  ":root{color-scheme:light;--fg:#171717;--muted:#525252;--line:#e5e5e5;--bg:#fafafa;--accent:#4f74ff}",
   "*{box-sizing:border-box}",
   "body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:4rem 1rem 2rem;background:var(--bg);color:var(--fg);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}",
   "main{width:100%;max-width:28rem;background:#fff;border:1px solid var(--line);border-radius:14px;padding:1.75rem;box-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 32px -12px rgba(0,0,0,.12)}",

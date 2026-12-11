@@ -19,7 +19,7 @@ export function SiteHeader() {
           <Link href="/login" className="rounded-md px-3 py-2 text-muted hover:text-fg">
             Sign in
           </Link>
-          <Link href="/signup" className="ml-2 rounded-md bg-fg px-3 py-2 font-medium text-bg hover:bg-fg/85">
+          <Link href="/signup" className="ml-2 rounded-md bg-accent px-3 py-2 font-semibold text-bg hover:bg-accent/90">
             Start free
           </Link>
         </nav>
