@@ -77,11 +77,14 @@ export function createDemoApp(config: DemoConfig, deps: DemoDeps) {
     return CUSTOMERS.find((c) => c.id === s.customerId) ?? null;
   };
 
+  // Browsers apply form-action to every redirect after a form post: signing in on the
+  // connect flow ends at Agent Gate's handoff callback, so its origin must be allowed.
+  const formAction = `'self' ${new URL(config.AUTH_ISSUER).origin}`;
   app.use((req, res, next) => {
     if (!req.path.startsWith("/api/")) {
       res.set("cache-control", "no-store");
       res.set("x-frame-options", "DENY");
-      res.set("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'");
+      res.set("content-security-policy", `default-src 'none'; style-src 'unsafe-inline'; form-action ${formAction}; frame-ancestors 'none'`);
     }
     next();
   });

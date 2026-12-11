@@ -119,6 +119,9 @@ export function interactionRoutes(provider: Provider, store: AuthStore, opts: In
     }
     const context = await store.consentContext(project.id);
     const requested = String(details.params.scope ?? "").split(" ");
+    // Browsers check form-action on every redirect after the form post, and Allow/Deny
+    // end at the client's redirect URI: allow exactly that origin (or app scheme).
+    res.set("content-security-policy", consentCsp(String(details.params.redirect_uri ?? "")));
     res.type("html").send(
       renderConsent({
         locale: pickLocale(req.get("accept-language")),
@@ -354,4 +357,19 @@ export function interactionRoutes(provider: Provider, store: AuthStore, opts: In
   });
 
   return router;
+}
+
+const UNSAFE_SCHEMES = new Set(["javascript:", "data:", "blob:", "file:", "filesystem:"]);
+
+/** The consent page's CSP: like the others, plus the client's redirect target for form-action. */
+export function consentCsp(redirectUri: string): string {
+  let target = "";
+  try {
+    const url = new URL(redirectUri);
+    if (url.protocol === "https:" || url.protocol === "http:") target = ` ${url.origin}`;
+    else if (/^[a-z][a-z0-9+.-]*:$/.test(url.protocol) && !UNSAFE_SCHEMES.has(url.protocol)) target = ` ${url.protocol}`;
+  } catch {
+    // No usable redirect URI: oidc-provider will refuse the request anyway.
+  }
+  return `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'${target}; frame-ancestors 'none'`;
 }
