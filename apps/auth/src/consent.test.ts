@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp, type AppConfig } from "./app.ts";
+import { consentCsp } from "./interactions.ts";
 import { pickLocale } from "./consent/i18n.ts";
 import { Envelope } from "./crypto/envelope.ts";
 import { InMemoryAuthStore } from "./store.ts";
@@ -279,5 +280,22 @@ describe("consent records (ADR-4, B-18)", () => {
     let location = res.headers.get("location")!;
     for (let i = 0; i < 3 && !location.startsWith(LOOPBACK); i++) location = (await page.browser.get(location)).headers.get("location")!;
     expect(new URL(location).searchParams.get("error")).toBe("access_denied");
+  });
+});
+
+describe("consent page CSP", () => {
+  it("allows the form to end at the client's redirect target and nowhere else", () => {
+    expect(consentCsp("https://claude.ai/api/mcp/auth_callback")).toContain("form-action 'self' https://claude.ai;");
+    expect(consentCsp("http://127.0.0.1:9999/callback")).toContain("form-action 'self' http://127.0.0.1:9999;");
+    expect(consentCsp("cursor://anysphere.cursor-retrieval/oauth/callback")).toContain("form-action 'self' cursor:;");
+    expect(consentCsp("not a url")).toContain("form-action 'self';");
+    expect(consentCsp("javascript:alert(1)")).not.toContain("javascript");
+  });
+
+  it("is sent with the consent screen", async () => {
+    const page = await openConsent(await register(WEB_REDIRECT), { redirect: WEB_REDIRECT });
+    expect(page.status).toBe(200);
+    const res = await page.browser.get(`/interaction/${page.uid}`);
+    expect(res.headers.get("content-security-policy")).toContain("form-action 'self' https://agent.example;");
   });
 });

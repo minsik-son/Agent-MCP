@@ -47,6 +47,11 @@ describe("sign-in", () => {
     }
   });
 
+  it("lets the sign-in form redirect on to Agent Gate's handoff callback (CSP form-action)", async () => {
+    const csp = (await fetch(`${base}/login`)).headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("form-action 'self' https://auth.test;");
+  });
+
   it("answers the connect URL without a handoff key with 503", async () => {
     expect((await fetch(`${base}/agent-gate/connect?ag_request=${"b".repeat(43)}`)).status).toBe(503);
     expect((await fetch(`${base}/agent-gate/connect?ag_request=x`)).status).toBe(400);
