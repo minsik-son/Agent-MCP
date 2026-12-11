@@ -160,8 +160,35 @@ export function createProvider(config: ProviderConfig, store: AuthStore): Provid
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
+/**
+ * Shell for every page an end user sees (consent, approval, connections, errors).
+ * Light and plain on purpose: these are the business's customers, not developers.
+ * System fonts only, so no third party learns who opened the page.
+ */
+const PAGE_CSS = [
+  ":root{color-scheme:light;--fg:#171717;--muted:#525252;--line:#e5e5e5;--bg:#fafafa;--accent:#0f9d58}",
+  "*{box-sizing:border-box}",
+  "body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:4rem 1rem 2rem;background:var(--bg);color:var(--fg);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}",
+  "main{width:100%;max-width:28rem;background:#fff;border:1px solid var(--line);border-radius:14px;padding:1.75rem;box-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 32px -12px rgba(0,0,0,.12)}",
+  "h1{font-size:1.25rem;line-height:1.3;letter-spacing:-.01em;margin:0 0 .75rem}",
+  "a{color:var(--fg)}",
+  "button{font:inherit;font-weight:500;padding:.6rem 1.1rem;border-radius:8px;border:1px solid #d4d4d4;background:#fff;color:var(--fg);cursor:pointer}",
+  "button:hover{background:#f5f5f5}",
+  "button.primary{background:var(--fg);color:#fff;border-color:var(--fg)}button.primary:hover{background:#404040}",
+  ":focus-visible{outline:2px solid var(--accent);outline-offset:2px}",
+  ".muted{color:var(--muted);font-size:.875rem}",
+  "fieldset{border:1px solid var(--line);border-radius:10px;margin:1rem 0;padding:.75rem 1rem}",
+  "legend{font-weight:600;padding:0 .25rem}",
+  "label.tool{display:flex;gap:.6rem;margin:.6rem 0}label.tool small{display:block;color:var(--muted)}",
+  "input[type=checkbox],input[type=radio]{accent-color:var(--fg)}",
+  ".warn{background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:.6rem .8rem}",
+  ".actions{display:flex;gap:.5rem;margin-top:1.25rem}.actions button{flex:1;padding:.7rem 1.1rem}form+form .actions{margin-top:.5rem}",
+  "footer{margin-top:1.5rem;font-size:.75rem;color:#737373}",
+].join("");
+
 export function page(title: string, body: string, lang = "en"): string {
-  return `<!doctype html><html lang="${lang === "fr" ? "fr" : "en"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · Vestibule</title><style>body{font-family:system-ui,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem;color:#1c1917}button{padding:.5rem 1rem;border-radius:.375rem;border:1px solid #a8a29e;background:#fff;cursor:pointer}button.primary{background:#1c1917;color:#fff;border-color:#1c1917}.muted{color:#57534e;font-size:.875rem}fieldset{border:1px solid #e7e5e4;border-radius:.5rem;margin:1rem 0;padding:.75rem 1rem}legend{font-weight:600;padding:0 .25rem}label.tool{display:flex;gap:.5rem;margin:.5rem 0}label.tool small{display:block;color:#57534e}.warn{background:#fffbeb;border:1px solid #fcd34d;border-radius:.375rem;padding:.5rem .75rem}.actions{display:flex;gap:.5rem;margin-top:1rem}</style></head><body>${body}</body></html>`;
+  const secured = lang === "fr" ? "Sécurisé par Vestibule" : "Secured by Vestibule";
+  return `<!doctype html><html lang="${lang === "fr" ? "fr" : "en"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · Vestibule</title><style>${PAGE_CSS}</style></head><body><main>${body}</main><footer>${secured}</footer></body></html>`;
 }
 
 function errorPage(error: string, description: string): string {

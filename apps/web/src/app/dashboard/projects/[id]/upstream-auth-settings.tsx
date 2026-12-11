@@ -15,7 +15,7 @@ export interface UpstreamAuthSettingsProps {
   slug: string;
 }
 
-const inputClass = "mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-1.5 text-sm";
+const inputClass = "mt-1 w-full rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm";
 
 export function UpstreamAuthSettings({ projectId, mode: savedMode, staticHeader, gatewayUrl, audience, slug }: UpstreamAuthSettingsProps) {
   const [mode, setMode] = useState<Mode>(savedMode);
@@ -26,7 +26,7 @@ export function UpstreamAuthSettings({ projectId, mode: savedMode, staticHeader,
     <div className="grid gap-8 lg:grid-cols-2">
       <form action={save} className="space-y-4">
         <fieldset className="text-sm">
-          <legend className="text-stone-600">Where the token goes</legend>
+          <legend className="text-muted">Where the token goes</legend>
           <label className="mt-1 flex items-center gap-2">
             <input type="radio" name="mode" value="assertion_bearer" checked={mode === "assertion_bearer"} onChange={() => setMode("assertion_bearer")} />
             <code>Authorization</code> header (default)
@@ -38,8 +38,8 @@ export function UpstreamAuthSettings({ projectId, mode: savedMode, staticHeader,
         </fieldset>
 
         {mode === "assertion_header" && (
-          <div className="space-y-3 rounded-md border border-stone-200 p-3 text-sm">
-            <p className="text-stone-600">
+          <div className="space-y-3 rounded-md border border-line p-3 text-sm">
+            <p className="text-muted">
               API key header:{" "}
               {staticHeader ? (
                 <>
@@ -50,11 +50,11 @@ export function UpstreamAuthSettings({ projectId, mode: savedMode, staticHeader,
               )}
             </p>
             <label className="block">
-              <span className="text-stone-600">Header name</span>
+              <span className="text-muted">Header name</span>
               <input name="header_name" defaultValue={staticHeader?.name ?? ""} placeholder="X-Api-Key" className={inputClass} />
             </label>
             <label className="block">
-              <span className="text-stone-600">Header value</span>
+              <span className="text-muted">Header value</span>
               <input
                 name="header_value"
                 type="password"
@@ -62,7 +62,7 @@ export function UpstreamAuthSettings({ projectId, mode: savedMode, staticHeader,
                 placeholder={staticHeader ? "Saved. Leave blank to keep it." : ""}
                 className={inputClass}
               />
-              <span className="mt-1 block text-xs text-stone-500">Stored encrypted. It is never shown again.</span>
+              <span className="mt-1 block text-xs text-subtle">Stored encrypted. It is never shown again.</span>
             </label>
             {staticHeader && (
               <label className="flex items-center gap-2">
@@ -73,15 +73,15 @@ export function UpstreamAuthSettings({ projectId, mode: savedMode, staticHeader,
         )}
 
         <div className="flex items-center gap-3">
-          <button type="submit" disabled={saving} className="rounded-md bg-stone-900 px-3 py-1.5 text-sm text-white disabled:opacity-60">
+          <button type="submit" disabled={saving} className="rounded-md bg-fg px-3 py-1.5 text-sm text-bg disabled:opacity-60">
             Save
           </button>
-          {state?.saved && <span className="text-sm text-green-700">Saved</span>}
-          {state?.error && <span className="text-sm text-red-600">{state.error}</span>}
+          {state?.saved && <span className="text-sm text-ok">Saved</span>}
+          {state?.error && <span className="text-sm text-danger">{state.error}</span>}
         </div>
       </form>
 
-      <div className="text-sm text-stone-700">
+      <div className="text-sm text-muted">
         <h3 className="font-medium">Check the token in your API</h3>
         <p className="mt-2">
           Each call sends <code className="break-all">{headerName}</code>. Verify it as a JWT:
@@ -103,7 +103,7 @@ export function UpstreamAuthSettings({ projectId, mode: savedMode, staticHeader,
             <code>sub</code> = your user ID (from your sign-in). Use it to decide whose data to return.
           </li>
         </ul>
-        <p className="mt-2 text-stone-600">
+        <p className="mt-2 text-muted">
           It also carries <code>project</code> (<code>{slug}</code>), <code>tool</code>, <code>client_id</code> and{" "}
           <code>consent_id</code>.
         </p>

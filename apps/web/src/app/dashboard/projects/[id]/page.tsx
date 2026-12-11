@@ -58,53 +58,53 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
 
   return (
     <>
-      <Link href="/dashboard" className="text-sm text-stone-500 hover:text-stone-900">
+      <Link href="/dashboard" className="text-sm text-subtle hover:text-fg">
         ← Projects
       </Link>
       <h1 className="mt-4 text-2xl font-semibold">{project.name}</h1>
 
-      <dl className="mt-6 grid gap-4 rounded-xl border border-stone-200 bg-white p-6 text-sm sm:grid-cols-3">
+      <dl className="mt-6 grid gap-4 rounded-xl border border-line bg-surface p-6 text-sm sm:grid-cols-3">
         <div className="sm:col-span-3">
-          <dt className="text-stone-500">MCP server URL</dt>
+          <dt className="text-subtle">MCP server URL</dt>
           <dd className="mt-1 break-all font-mono">{mcpUrl}</dd>
         </div>
         <div className="sm:col-span-3">
-          <dt className="text-stone-500">API base URL</dt>
+          <dt className="text-subtle">API base URL</dt>
           <dd className="mt-1">
             <BaseUrlForm projectId={project.id} value={project.upstream_base_url} />
           </dd>
         </div>
         <div>
-          <dt className="text-stone-500">Data region</dt>
+          <dt className="text-subtle">Data region</dt>
           <dd className="mt-1">{region}</dd>
         </div>
         <div>
-          <dt className="text-stone-500">API spec</dt>
+          <dt className="text-subtle">API spec</dt>
           <dd className="mt-1">{spec ? `${spec.title ?? "Untitled"} · v${spec.version}` : "Not uploaded"}</dd>
         </div>
         <div>
-          <dt className="text-stone-500">Created</dt>
+          <dt className="text-subtle">Created</dt>
           <dd className="mt-1">{new Date(project.created_at).toLocaleDateString("en-CA")}</dd>
         </div>
       </dl>
 
-      <section className="mt-8 rounded-xl border border-stone-200 bg-white p-6">
+      <section className="mt-8 rounded-xl border border-line bg-surface p-6">
         <h2 className="text-lg font-medium">Tools</h2>
         <div className="mt-4 grid gap-8 lg:grid-cols-[1fr_2fr]">
           <SpecUpload projectId={project.id} hasSpec={Boolean(spec)} />
           {tools.length > 0 ? (
             <ToolList projectId={project.id} tools={tools} />
           ) : (
-            <div className="rounded-lg border border-dashed border-stone-300 p-8 text-center text-sm text-stone-600">
+            <div className="rounded-lg border border-dashed border-line-strong p-8 text-center text-sm text-muted">
               No tools yet. Upload a spec to generate them.
             </div>
           )}
         </div>
       </section>
 
-      <section className="mt-8 rounded-xl border border-stone-200 bg-white p-6">
+      <section className="mt-8 rounded-xl border border-line bg-surface p-6">
         <h2 className="text-lg font-medium">Personal data masking</h2>
-        <p className="mt-1 text-sm text-stone-600">
+        <p className="mt-1 text-sm text-muted">
           Vestibule checks every API response before an AI assistant sees it and masks personal data. Add rules to show a
           field that is safe to share, or to mask or remove one that the defaults miss.
         </p>
@@ -117,9 +117,9 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
         </div>
       </section>
 
-      <section className="mt-8 rounded-xl border border-stone-200 bg-white p-6">
+      <section className="mt-8 rounded-xl border border-line bg-surface p-6">
         <h2 className="text-lg font-medium">How your API knows the user</h2>
-        <p className="mt-1 text-sm text-stone-600">
+        <p className="mt-1 text-sm text-muted">
           Every tool call to your API carries a short-lived token signed by Vestibule that says which of your users it is
           for. Check it in your API before you answer.
         </p>
@@ -135,9 +135,9 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
         </div>
       </section>
 
-      <section className="mt-8 rounded-xl border border-stone-200 bg-white p-6">
+      <section className="mt-8 rounded-xl border border-line bg-surface p-6">
         <h2 className="text-lg font-medium">End-user sign-in</h2>
-        <p className="mt-1 text-sm text-stone-600">
+        <p className="mt-1 text-sm text-muted">
           When someone connects an AI assistant, Vestibule sends them to sign in the way they already do with you: through
           your sign-in provider, or through your own app with a short signed token. Vestibule never sees their password.
         </p>
@@ -156,17 +156,17 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
       <div className="mt-8 grid gap-4 sm:grid-cols-2">
         <Link
           href={`/dashboard/projects/${project.id}/audit`}
-          className="rounded-xl border border-stone-200 bg-white p-5 hover:border-stone-400"
+          className="rounded-xl border border-line bg-surface p-5 hover:border-line-strong"
         >
           <h2 className="font-medium">Audit log →</h2>
-          <p className="mt-2 text-sm text-stone-600">Every tool call with assistant, user, result and masked personal data counts.</p>
+          <p className="mt-2 text-sm text-muted">Every tool call with assistant, user, result and masked personal data counts.</p>
         </Link>
         <Link
           href={`/dashboard/projects/${project.id}/consents`}
-          className="rounded-xl border border-stone-200 bg-white p-5 hover:border-stone-400"
+          className="rounded-xl border border-line bg-surface p-5 hover:border-line-strong"
         >
           <h2 className="font-medium">Consents →</h2>
-          <p className="mt-2 text-sm text-stone-600">Users who connected an AI assistant, what they allowed, and turning access off.</p>
+          <p className="mt-2 text-sm text-muted">Users who connected an AI assistant, what they allowed, and turning access off.</p>
         </Link>
       </div>
     </>

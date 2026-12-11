@@ -36,13 +36,13 @@ const REASON_LABEL: Record<string, string> = {
 };
 
 const STATUS_CLASS: Record<AuditRow["status"], string> = {
-  ok: "bg-green-50 text-green-700",
-  denied: "bg-amber-50 text-amber-700",
-  error: "bg-red-50 text-red-700",
+  ok: "bg-ok-soft text-ok",
+  denied: "bg-warn-soft text-warn",
+  error: "bg-danger-soft text-danger",
 };
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)?.trim() ?? "";
-const inputClass = "mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-1.5 text-sm";
+const inputClass = "mt-1 w-full rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm";
 
 export default async function AuditPage({ params, searchParams }: PageProps<"/dashboard/projects/[id]/audit">) {
   const { id } = await params;
@@ -104,22 +104,22 @@ export default async function AuditPage({ params, searchParams }: PageProps<"/da
 
   return (
     <>
-      <Link href={`/dashboard/projects/${id}`} className="text-sm text-stone-500 hover:text-stone-900">
+      <Link href={`/dashboard/projects/${id}`} className="text-sm text-subtle hover:text-fg">
         ← {project.name}
       </Link>
       <h1 className="mt-4 text-2xl font-semibold">Audit log</h1>
-      <p className="mt-1 text-sm text-stone-600">
+      <p className="mt-1 text-sm text-muted">
         Every tool call an AI assistant made through Vestibule. Arguments and response data are never stored, only what
         happened and how many personal data values were masked.
       </p>
 
-      <form method="get" className="mt-6 grid gap-3 rounded-xl border border-stone-200 bg-white p-4 text-sm sm:grid-cols-4">
+      <form method="get" className="mt-6 grid gap-3 rounded-xl border border-line bg-surface p-4 text-sm sm:grid-cols-4">
         <label className="block">
-          <span className="text-stone-600">User ID</span>
+          <span className="text-muted">User ID</span>
           <input name="user" defaultValue={filters.user} placeholder="Your user ID" className={inputClass} />
         </label>
         <label className="block">
-          <span className="text-stone-600">Tool</span>
+          <span className="text-muted">Tool</span>
           <select name="tool" defaultValue={filters.tool} className={inputClass}>
             <option value="">All tools</option>
             {toolNames.map((n) => (
@@ -130,7 +130,7 @@ export default async function AuditPage({ params, searchParams }: PageProps<"/da
           </select>
         </label>
         <label className="block">
-          <span className="text-stone-600">Result</span>
+          <span className="text-muted">Result</span>
           <select name="status" defaultValue={filters.status} className={inputClass}>
             <option value="">All results</option>
             <option value="ok">OK</option>
@@ -139,21 +139,21 @@ export default async function AuditPage({ params, searchParams }: PageProps<"/da
           </select>
         </label>
         <div className="flex items-end gap-2">
-          <button type="submit" className="rounded-md bg-stone-900 px-3 py-1.5 text-white">
+          <button type="submit" className="rounded-md bg-fg px-3 py-1.5 text-bg">
             Filter
           </button>
-          <Link href={`/dashboard/projects/${id}/audit`} className="px-2 py-1.5 text-stone-500 hover:text-stone-900">
+          <Link href={`/dashboard/projects/${id}/audit`} className="px-2 py-1.5 text-subtle hover:text-fg">
             Clear
           </Link>
         </div>
       </form>
 
-      <div className="mt-4 overflow-x-auto rounded-xl border border-stone-200 bg-white">
+      <div className="mt-4 overflow-x-auto rounded-xl border border-line bg-surface">
         {rows.length === 0 ? (
-          <p className="p-8 text-center text-sm text-stone-600">No tool calls match these filters yet.</p>
+          <p className="p-8 text-center text-sm text-muted">No tool calls match these filters yet.</p>
         ) : (
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-stone-200 text-stone-500">
+            <thead className="border-b border-line text-subtle">
               <tr>
                 <th className="px-4 py-2 font-normal">Time</th>
                 <th className="px-4 py-2 font-normal">User ID</th>
@@ -165,7 +165,7 @@ export default async function AuditPage({ params, searchParams }: PageProps<"/da
                 <th className="px-4 py-2 font-normal">Masked</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-100">
+            <tbody className="divide-y divide-line">
               {rows.map((r) => (
                 <tr key={r.id}>
                   <td className="whitespace-nowrap px-4 py-2">{new Date(r.created_at).toLocaleString("en-CA")}</td>
@@ -176,7 +176,7 @@ export default async function AuditPage({ params, searchParams }: PageProps<"/da
                   <td className="px-4 py-2 font-mono text-xs">{r.tool_name}</td>
                   <td className="px-4 py-2">
                     <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_CLASS[r.status]}`}>{r.status}</span>
-                    {r.reason && <span className="ml-2 text-xs text-stone-500">{REASON_LABEL[r.reason] ?? r.reason}</span>}
+                    {r.reason && <span className="ml-2 text-xs text-subtle">{REASON_LABEL[r.reason] ?? r.reason}</span>}
                   </td>
                   <td className="px-4 py-2">{r.http_status ?? "—"}</td>
                   <td className="px-4 py-2">{r.latency_ms != null ? `${r.latency_ms} ms` : "—"}</td>
@@ -189,7 +189,7 @@ export default async function AuditPage({ params, searchParams }: PageProps<"/da
       </div>
       {hasMore && (
         <div className="mt-4 text-right">
-          <Link href={nextHref()} className="text-sm text-stone-600 underline hover:text-stone-900">
+          <Link href={nextHref()} className="text-sm text-muted underline hover:text-fg">
             Older calls →
           </Link>
         </div>

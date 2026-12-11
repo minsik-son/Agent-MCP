@@ -28,26 +28,27 @@ const SUBPROCESSORS = [
 
 export default function SecurityPage() {
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-6 py-16">
+    <>
       <SiteHeader />
-      <h1 className="mt-16 text-3xl font-semibold tracking-tight">Security &amp; privacy</h1>
-      <p className="mt-4 text-stone-600">
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-6 pt-16 pb-24">
+      <h1 className=" text-3xl font-semibold tracking-tight">Security &amp; privacy</h1>
+      <p className="mt-4 text-muted">
         Vestibule is a service provider: your business stays in charge of your customers&apos; personal information,
         and we process it only to run the connection you set up.
       </p>
 
       <section className="mt-12 grid gap-6 sm:grid-cols-2">
-        <div className="rounded-xl border border-stone-200 bg-white p-6">
+        <div className="rounded-xl border border-line bg-surface p-6">
           <h2 className="font-medium">What we keep</h2>
-          <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-stone-600">
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-muted">
             {STORED.map((s) => (
               <li key={s}>{s}</li>
             ))}
           </ul>
         </div>
-        <div className="rounded-xl border border-stone-200 bg-white p-6">
+        <div className="rounded-xl border border-line bg-surface p-6">
           <h2 className="font-medium">What we never keep</h2>
-          <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-stone-600">
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-muted">
             {NOT_STORED.map((s) => (
               <li key={s}>{s}</li>
             ))}
@@ -55,8 +56,8 @@ export default function SecurityPage() {
         </div>
       </section>
 
-      <section className="mt-12 space-y-4 text-sm text-stone-600">
-        <h2 className="text-lg font-medium text-stone-900">How it&apos;s protected</h2>
+      <section className="mt-12 space-y-4 text-sm text-muted">
+        <h2 className="text-lg font-medium text-fg">How it&apos;s protected</h2>
         <p>Every call is checked against the customer&apos;s consent, limited to their own data with a signed assertion, and masked before it leaves the gateway.</p>
         <p>Secrets are encrypted with AES-256-GCM using keys kept outside the database. Signing keys never touch the database.</p>
         <p>Projects are isolated in the database with row-level security, and every token is bound to one project&apos;s MCP URL.</p>
@@ -66,13 +67,13 @@ export default function SecurityPage() {
 
       <section className="mt-12">
         <h2 className="text-lg font-medium">Where your data lives</h2>
-        <p className="mt-2 text-sm text-stone-600">
+        <p className="mt-2 text-sm text-muted">
           Everything Vestibule stores and processes stays in Canada. Results your customers ask for are sent to the AI
           assistant they chose, which may be outside Canada; that transfer is the customer&apos;s choice and is shown on the
           consent screen.
         </p>
         <table className="mt-6 w-full text-left text-sm">
-          <thead className="border-b border-stone-200 text-stone-500">
+          <thead className="border-b border-line text-subtle">
             <tr>
               <th className="py-2 font-medium">Subprocessor</th>
               <th className="py-2 font-medium">Purpose</th>
@@ -81,29 +82,30 @@ export default function SecurityPage() {
           </thead>
           <tbody>
             {SUBPROCESSORS.map((s) => (
-              <tr key={s.name} className="border-b border-stone-100">
+              <tr key={s.name} className="border-b border-line">
                 <td className="py-2">{s.name}</td>
-                <td className="py-2 text-stone-600">{s.purpose}</td>
-                <td className="py-2 text-stone-600">{s.location}</td>
+                <td className="py-2 text-muted">{s.purpose}</td>
+                <td className="py-2 text-muted">{s.location}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </section>
 
-      <section className="mt-12 text-sm text-stone-600">
-        <h2 className="text-lg font-medium text-stone-900">Agreements and incidents</h2>
+      <section className="mt-12 text-sm text-muted">
+        <h2 className="text-lg font-medium text-fg">Agreements and incidents</h2>
         <p className="mt-2">
           A data processing agreement is available for every customer. We notify affected businesses of a security
           incident involving their data within 72 hours of confirming it. Questions:{" "}
-          <a className="underline" href="mailto:security@agentgate.example">
-            security@agentgate.example
+          <a className="underline" href="mailto:security@vestibule.example">
+            security@vestibule.example
           </a>
           .
         </p>
       </section>
 
+      </main>
       <SiteFooter />
-    </main>
+    </>
   );
 }
