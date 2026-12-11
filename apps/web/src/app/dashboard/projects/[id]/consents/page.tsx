@@ -70,7 +70,7 @@ export default async function ConsentsPage({ params, searchParams }: PageProps<"
       <p className="mt-1 text-sm text-stone-600">
         Which of your users allowed which AI assistant, for which tools and until when. Turning one off takes effect within 30
         seconds. Your users can also turn off their own connections at{" "}
-        <code className="text-xs">/connections?project={project.slug}</code> on the Agent Gate sign-in site.
+        <code className="text-xs">/connections?project={project.slug}</code> on the Vestibule sign-in site.
       </p>
 
       <form method="get" className="mt-6 grid gap-3 rounded-xl border border-stone-200 bg-white p-4 text-sm sm:grid-cols-3">

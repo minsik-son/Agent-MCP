@@ -64,7 +64,7 @@ function OidcSettings({ projectId, authUrl, connector, oidcSecretCreatedAt }: Si
             className={inputClass}
           />
           <span className="mt-1 block text-xs text-stone-500">
-            Copy it exactly, including any trailing slash. Agent Gate reads <code>/.well-known/openid-configuration</code> from it.
+            Copy it exactly, including any trailing slash. Vestibule reads <code>/.well-known/openid-configuration</code> from it.
           </span>
         </label>
         <label className="block text-sm">
@@ -106,7 +106,7 @@ function OidcSettings({ projectId, authUrl, connector, oidcSecretCreatedAt }: Si
           <li>Paste the issuer URL, client ID and client secret here.</li>
         </ol>
         <p className="mt-3 text-stone-600">
-          Agent Gate asks only for <code>openid</code> and keeps the provider&apos;s user ID (<code>sub</code>) to recognize the
+          Vestibule asks only for <code>openid</code> and keeps the provider&apos;s user ID (<code>sub</code>) to recognize the
           user next time. It never sees their password, email or profile.
         </p>
         <p className="mt-3 rounded-md bg-amber-50 p-2 text-amber-900">
@@ -213,7 +213,7 @@ function HandoffSettings({ projectId, slug, authUrl, connector: rawConnector, se
           </li>
         </ol>
         <p className="mt-3 rounded-md bg-amber-50 p-2 text-amber-900">
-          Use a stable internal ID for <code>sub</code>, not an email address or name. Agent Gate stores it to recognize the
+          Use a stable internal ID for <code>sub</code>, not an email address or name. Vestibule stores it to recognize the
           user next time.
         </p>
       </div>

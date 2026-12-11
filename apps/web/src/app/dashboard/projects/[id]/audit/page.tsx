@@ -109,7 +109,7 @@ export default async function AuditPage({ params, searchParams }: PageProps<"/da
       </Link>
       <h1 className="mt-4 text-2xl font-semibold">Audit log</h1>
       <p className="mt-1 text-sm text-stone-600">
-        Every tool call an AI assistant made through Agent Gate. Arguments and response data are never stored, only what
+        Every tool call an AI assistant made through Vestibule. Arguments and response data are never stored, only what
         happened and how many personal data values were masked.
       </p>
 

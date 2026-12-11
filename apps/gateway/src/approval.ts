@@ -2,7 +2,7 @@
  * Per-call approval for write tools (ADR-8, PR-21).
  *
  * A write call is bound to its exact arguments by a hash. The first call
- * creates a pending approval and sends the user to an Agent Gate page (URL
+ * creates a pending approval and sends the user to a Vestibule page (URL
  * elicitation, or a link in a tool error for clients without it). Once the
  * user approves, the same call (same arguments) runs exactly once within 10
  * minutes. Changed arguments need a new approval.

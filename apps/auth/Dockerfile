@@ -1,4 +1,4 @@
-# Agent Gate auth (PR-17). Build from the repository root:
+# Vestibule auth (PR-17). Build from the repository root:
 #   docker build -f apps/auth/Dockerfile -t agent-gate-auth .
 # Runs the TypeScript sources directly with Node's type stripping (no build step).
 FROM node:22.23-bookworm-slim AS deps

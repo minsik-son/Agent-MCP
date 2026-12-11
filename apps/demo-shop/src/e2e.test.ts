@@ -183,7 +183,7 @@ describe("signed handoff into apps/auth (ADR-1)", () => {
     };
     const start = await startHandoff(payloads, row, { uid: "interaction-1", projectId: "pm" });
 
-    // The customer signs in to the shop, then the connect page hands back to Agent Gate.
+    // The customer signs in to the shop, then the connect page hands back to Vestibule.
     const login = await fetch(`${shopUrl}/login`, {
       method: "POST",
       redirect: "manual",

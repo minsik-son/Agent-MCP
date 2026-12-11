@@ -4,11 +4,11 @@ import { SiteFooter, SiteHeader } from "./site";
 const STEPS = [
   {
     title: "Upload your OpenAPI spec",
-    body: "Agent Gate turns each operation into an MCP tool. You choose which tools are on, and preview exactly what an agent will see.",
+    body: "Vestibule turns each operation into an MCP tool. You choose which tools are on, and preview exactly what an agent will see.",
   },
   {
     title: "Connect your sign-in",
-    body: "Point Agent Gate at your existing login with a 20-line handoff, or plug in Auth0, Clerk or any OpenID Connect provider. No new accounts for your customers.",
+    body: "Point Vestibule at your existing login with a 20-line handoff, or plug in Auth0, Clerk or any OpenID Connect provider. No new accounts for your customers.",
   },
   {
     title: "Share one URL",
@@ -46,7 +46,7 @@ const FEATURES = [
 const FAQ = [
   {
     q: "Do you store my customers' data?",
-    a: "No response content and no argument values. Agent Gate keeps the opaque customer id you give it, consent records, and call metadata such as tool name, status and masking counts.",
+    a: "No response content and no argument values. Vestibule keeps the opaque customer id you give it, consent records, and call metadata such as tool name, status and masking counts.",
   },
   {
     q: "What does my team need to build?",
@@ -58,7 +58,7 @@ const FAQ = [
   },
   {
     q: "What does it cost?",
-    a: "Agent Gate is free during the beta. Paid plans will be priced by connected customers and calls.",
+    a: "Vestibule is free during the beta. Paid plans will be priced by connected customers and calls.",
   },
 ];
 
@@ -73,7 +73,7 @@ export default function Home() {
           Let AI agents into your product, on your customers&apos; terms.
         </h1>
         <p className="mt-6 text-lg text-stone-600">
-          Agent Gate turns your existing API into a secure MCP server, with customer consent, personal information
+          Vestibule turns your existing API into a secure MCP server, with customer consent, personal information
           masking and audit logs built in. Your customers get to use your product from their AI assistant. You keep
           control of what it can see and do.
         </p>

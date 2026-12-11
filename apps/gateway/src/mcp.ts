@@ -90,7 +90,7 @@ export function buildMcpServer(
           {
             name: STATUS_TOOL,
             title: "Gateway status",
-            description: `Check that the Agent Gate connection for ${project.name} is working.`,
+            description: `Check that the Vestibule connection for ${project.name} is working.`,
             inputSchema: { type: "object", properties: {} },
             annotations: { readOnlyHint: true },
           },

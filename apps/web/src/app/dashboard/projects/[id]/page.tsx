@@ -105,7 +105,7 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
       <section className="mt-8 rounded-xl border border-stone-200 bg-white p-6">
         <h2 className="text-lg font-medium">Personal data masking</h2>
         <p className="mt-1 text-sm text-stone-600">
-          Agent Gate checks every API response before an AI assistant sees it and masks personal data. Add rules to show a
+          Vestibule checks every API response before an AI assistant sees it and masks personal data. Add rules to show a
           field that is safe to share, or to mask or remove one that the defaults miss.
         </p>
         <div className="mt-4">
@@ -120,7 +120,7 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
       <section className="mt-8 rounded-xl border border-stone-200 bg-white p-6">
         <h2 className="text-lg font-medium">How your API knows the user</h2>
         <p className="mt-1 text-sm text-stone-600">
-          Every tool call to your API carries a short-lived token signed by Agent Gate that says which of your users it is
+          Every tool call to your API carries a short-lived token signed by Vestibule that says which of your users it is
           for. Check it in your API before you answer.
         </p>
         <div className="mt-4">
@@ -138,8 +138,8 @@ export default async function ProjectPage({ params }: PageProps<"/dashboard/proj
       <section className="mt-8 rounded-xl border border-stone-200 bg-white p-6">
         <h2 className="text-lg font-medium">End-user sign-in</h2>
         <p className="mt-1 text-sm text-stone-600">
-          When someone connects an AI assistant, Agent Gate sends them to sign in the way they already do with you: through
-          your sign-in provider, or through your own app with a short signed token. Agent Gate never sees their password.
+          When someone connects an AI assistant, Vestibule sends them to sign in the way they already do with you: through
+          your sign-in provider, or through your own app with a short signed token. Vestibule never sees their password.
         </p>
         <div className="mt-4">
           <SignInSettings

@@ -1,5 +1,5 @@
 /**
- * Demo shop settings. This app plays the part of an Agent Gate customer (a small
+ * Demo shop settings. This app plays the part of a Vestibule customer (a small
  * online store) so the whole flow can be shown end to end (PR-16).
  */
 export interface DemoConfig {
@@ -8,9 +8,9 @@ export interface DemoConfig {
   HOST: string;
   /** Where this shop is reachable. The API lives at `${PUBLIC_URL}/api`; its origin is the assertion audience. */
   PUBLIC_URL: string;
-  /** The project's slug in Agent Gate: the `iss` of handoff tokens. */
+  /** The project's slug in Vestibule: the `iss` of handoff tokens. */
   PROJECT_SLUG: string;
-  /** Agent Gate's authorization server (apps/auth): handoff tokens go to `${AUTH_ISSUER}/handoff/callback`. */
+  /** Vestibule's authorization server (apps/auth): handoff tokens go to `${AUTH_ISSUER}/handoff/callback`. */
   AUTH_ISSUER: string;
   /** The gateway: the `iss` of user assertions. Its keys are at `${GATEWAY_ISSUER}/.well-known/jwks.json`. */
   GATEWAY_ISSUER: string;

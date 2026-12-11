@@ -2,6 +2,8 @@
 
 # Agent Gate 아키텍처 검증 및 구현 계획
 
+> 2026-12-11: 제품 이름이 **Vestibule**로 바뀌었습니다. 이 문서의 "Agent Gate"는 Vestibule을 뜻합니다. 코드 식별자(`@agent-gate/core`, `agent-gate+jwt`, `x-agent-gate-pii`, `/agent-gate/connect` 등)는 호환성 때문에 그대로 둡니다.
+
 Dec 9, 2026 · @Minsik Son
 
 ## A. 요약

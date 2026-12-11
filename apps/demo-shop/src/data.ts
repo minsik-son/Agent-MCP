@@ -4,7 +4,7 @@
  * realistic shapes without real people.
  */
 export interface Customer {
-  /** The id Agent Gate sees as the user's `sub`. Never an email (ADR-1). */
+  /** The id Vestibule sees as the user's `sub`. Never an email (ADR-1). */
   id: string;
   name: string;
   email: string;

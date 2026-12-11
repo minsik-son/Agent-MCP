@@ -9,7 +9,7 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
       <header className="border-b border-stone-200 bg-white">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-3">
           <Link href="/dashboard" className="font-semibold">
-            Agent Gate
+            Vestibule
           </Link>
           <div className="flex items-center gap-4 text-sm text-stone-600">
             <span>{user.email}</span>

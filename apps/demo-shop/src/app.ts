@@ -1,9 +1,9 @@
 /**
- * Maple Tea Co., a demo store that uses Agent Gate (PR-16).
+ * Maple Tea Co., a demo store that uses Vestibule (PR-16).
  *
  *   GET  /                      the customer's orders (after sign-in)
  *   GET  /login, POST /login    the shop's own sign-in (demo passwords)
- *   GET  /agent-gate/connect    Agent Gate's connect URL: signed handoff (ADR-1)
+ *   GET  /agent-gate/connect    Vestibule's connect URL: signed handoff (ADR-1)
  *   GET  /openapi.json          the spec to upload to the console
  *   /api/*                      the API the gateway calls, with a user assertion (ADR-2)
  */
@@ -37,7 +37,7 @@ const sameString = (a: string, b: string) => {
 function page(title: string, body: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)} · Maple Tea Co.</title>
 <style>body{font-family:system-ui,sans-serif;max-width:720px;margin:2rem auto;padding:0 1rem;color:#1f2937}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e5e7eb;margin-bottom:1.5rem}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:.4rem;border-bottom:1px solid #e5e7eb}label{display:block;margin:.75rem 0 .25rem}input{padding:.5rem;width:100%;max-width:320px}button{padding:.5rem 1rem;margin-top:1rem;cursor:pointer}.muted{color:#6b7280}.error{color:#b91c1c}code{background:#f3f4f6;padding:0 .25rem}</style></head>
-<body><header><h2>🍁 Maple Tea Co.</h2><span class="muted">Demo store for Agent Gate</span></header>${body}</body></html>`;
+<body><header><h2>🍁 Maple Tea Co.</h2><span class="muted">Demo store for Vestibule</span></header>${body}</body></html>`;
 }
 
 function cookies(req: Request): Record<string, string> {
@@ -94,7 +94,7 @@ export function createDemoApp(config: DemoConfig, deps: DemoDeps) {
     const c = customerFor(req);
     if (!c) {
       res.type("html").send(
-        page("Welcome", `<h1>Welcome</h1><p>Sign in to see your orders.</p><p><a href="/login">Sign in</a></p><p class="muted">The API spec for Agent Gate is at <a href="/openapi.json">/openapi.json</a>.</p>`),
+        page("Welcome", `<h1>Welcome</h1><p>Sign in to see your orders.</p><p><a href="/login">Sign in</a></p><p class="muted">The API spec for Vestibule is at <a href="/openapi.json">/openapi.json</a>.</p>`),
       );
       return;
     }
@@ -148,7 +148,7 @@ export function createDemoApp(config: DemoConfig, deps: DemoDeps) {
     res.redirect(303, "/");
   });
 
-  // ADR-1: Agent Gate sends the browser here with ?ag_request=<id>. Sign in first, then hand back.
+  // ADR-1: Vestibule sends the browser here with ?ag_request=<id>. Sign in first, then hand back.
   app.get("/agent-gate/connect", async (req, res) => {
     const agRequest = typeof req.query.ag_request === "string" ? req.query.ag_request : "";
     if (!/^[A-Za-z0-9_-]{16,100}$/.test(agRequest)) {
@@ -164,7 +164,7 @@ export function createDemoApp(config: DemoConfig, deps: DemoDeps) {
       res.redirect(303, `/login?next=${encodeURIComponent(req.originalUrl)}`);
       return;
     }
-    // The customer id, never the email, becomes the user's identity in Agent Gate.
+    // The customer id, never the email, becomes the user's identity in Vestibule.
     const token = await deps.handoff.sign({ sub: c.id, agRequest });
     res.redirect(303, `${config.AUTH_ISSUER}/handoff/callback?token=${encodeURIComponent(token)}`);
   });

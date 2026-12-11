@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Agent Gate", template: "%s · Agent Gate" },
+  title: { default: "Vestibule", template: "%s · Vestibule" },
   description: "Open your API to AI agents with end-user consent, PII masking and audit logs.",
 };
 

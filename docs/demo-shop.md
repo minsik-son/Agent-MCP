@@ -1,7 +1,7 @@
 # Demo shop (Maple Tea Co.)
 
-`apps/demo-shop` is a small fake online store that plays the part of an Agent Gate
-customer. It has everything a real business adds to use Agent Gate:
+`apps/demo-shop` is a small fake online store that plays the part of a Vestibule
+customer. It has everything a real business adds to use Vestibule:
 
 | What | Where | Design |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ All customer data is made up (`example.com` emails, `555` phone numbers).
 | `PORT`, `HOST` | `8790`, `127.0.0.1` | Where it listens |
 | `DEMO_PUBLIC_URL` | `http://localhost:8790` | Public URL. The API is `<url>/api`, and the assertion `aud` must be this origin |
 | `DEMO_PROJECT_SLUG` | `demo-shop` | The project's slug in the console (the handoff `iss`) |
-| `AUTH_ISSUER` | `http://localhost:8788` | Agent Gate's apps/auth |
+| `AUTH_ISSUER` | `http://localhost:8788` | Vestibule's apps/auth |
 | `GATEWAY_ISSUER` | `http://localhost:8787` | The gateway's `GATEWAY_PUBLIC_URL` (the assertion `iss`) |
 | `GATEWAY_JWKS_URL` | `<GATEWAY_ISSUER>/.well-known/jwks.json` | The gateway's public keys |
 | `DEMO_HANDOFF_SECRET` | — | HS256: the handoff secret the console showed |
@@ -48,7 +48,7 @@ All customer data is made up (`example.com` emails, `555` phone numbers).
    - ES256: set the JWKS URL to `<DEMO_PUBLIC_URL>/.well-known/jwks.json` and start the shop with `DEMO_HANDOFF_JWKS`.
 6. "How your API knows the user": keep **Authorization: Bearer** (the default).
 7. Add the project's MCP URL to an MCP client. The browser goes through the shop's sign-in
-   and lands on the Agent Gate consent screen.
+   and lands on the Vestibule consent screen.
 
 Avery's connection only ever sees Avery's orders: the shop reads the customer from the
 assertion's `sub`, and another customer's order id answers 404. Cancelling an order asks

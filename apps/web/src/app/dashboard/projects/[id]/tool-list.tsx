@@ -87,11 +87,11 @@ function UserIdParams({ projectId, tool }: { projectId: string; tool: ToolRow })
     <details className="mt-2 text-sm" open={suggested.length > 0}>
       <summary className="cursor-pointer text-stone-500 hover:text-stone-800">
         User ID parameters
-        {bound.size > 0 && <span className="ml-2 rounded-full bg-green-50 px-2 py-0.5 text-xs text-green-800">{bound.size} filled by Agent Gate</span>}
+        {bound.size > 0 && <span className="ml-2 rounded-full bg-green-50 px-2 py-0.5 text-xs text-green-800">{bound.size} filled by Vestibule</span>}
         {suggested.length > 0 && <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-800">check {suggested.length}</span>}
       </summary>
       <p className="mt-2 text-xs text-stone-500">
-        A parameter filled by Agent Gate always gets the signed-in user&apos;s ID. Agents can&apos;t see or change it.
+        A parameter filled by Vestibule always gets the signed-in user&apos;s ID. Agents can&apos;t see or change it.
       </p>
       <ul className="mt-2 space-y-1">
         {params.map((p) => {

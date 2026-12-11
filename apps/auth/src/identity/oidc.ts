@@ -16,7 +16,7 @@
  *    the ID token), `aud`, the signature and `nonce`. The ID token `sub`
  *    becomes `end_users.external_subject`.
  *
- * We only ask for `openid`: Agent Gate needs a stable user id, not a profile.
+ * We only ask for `openid`: Vestibule needs a stable user id, not a profile.
  */
 import { createHash } from "node:crypto";
 import * as client from "openid-client";

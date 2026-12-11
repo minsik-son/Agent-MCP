@@ -1,7 +1,7 @@
 /**
- * Verifies the Agent Gate user assertion (ADR-2): the ~15 lines a business adds
+ * Verifies the Vestibule user assertion (ADR-2): the ~15 lines a business adds
  * to its API. The gateway signs one short-lived JWT per call; the `sub` claim is
- * the customer id this shop gave Agent Gate at sign-in (the handoff `sub`).
+ * the customer id this shop gave Vestibule at sign-in (the handoff `sub`).
  */
 import { errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose";
 

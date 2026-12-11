@@ -17,7 +17,7 @@ export function AuthForm({ mode, action, next }: Props) {
   return (
     <div className="mx-auto w-full max-w-sm">
       <Link href="/" className="text-sm text-stone-500 hover:text-stone-900">
-        ← Agent Gate
+        ← Vestibule
       </Link>
       <h1 className="mt-6 text-2xl font-semibold">{isLogin ? "Sign in" : "Create your account"}</h1>
 
@@ -58,7 +58,7 @@ export function AuthForm({ mode, action, next }: Props) {
       </form>
 
       <p className="mt-6 text-sm text-stone-600">
-        {isLogin ? "New to Agent Gate? " : "Already have an account? "}
+        {isLogin ? "New to Vestibule? " : "Already have an account? "}
         <Link href={isLogin ? "/signup" : "/login"} className="font-medium text-stone-900 underline">
           {isLogin ? "Create an account" : "Sign in"}
         </Link>

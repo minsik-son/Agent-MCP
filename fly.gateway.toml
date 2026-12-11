@@ -1,4 +1,4 @@
-# Agent Gate gateway on Fly.io (PR-17, ADR-5). Deploy from the repository root:
+# Vestibule gateway on Fly.io (PR-17, ADR-5). Deploy from the repository root:
 #   fly deploy --config fly.gateway.toml
 # Region: Toronto (yyz). Fly retired Montreal (yul), which the design named; both are in Canada.
 # Secrets (fly secrets set --config fly.gateway.toml ...): see docs/deploy.md.

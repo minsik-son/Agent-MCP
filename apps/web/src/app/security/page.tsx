@@ -3,7 +3,7 @@ import { SiteFooter, SiteHeader } from "../site";
 
 export const metadata: Metadata = {
   title: "Security & privacy",
-  description: "What Agent Gate stores, where it is stored, and who processes it.",
+  description: "What Vestibule stores, where it is stored, and who processes it.",
 };
 
 const STORED = [
@@ -32,7 +32,7 @@ export default function SecurityPage() {
       <SiteHeader />
       <h1 className="mt-16 text-3xl font-semibold tracking-tight">Security &amp; privacy</h1>
       <p className="mt-4 text-stone-600">
-        Agent Gate is a service provider: your business stays in charge of your customers&apos; personal information,
+        Vestibule is a service provider: your business stays in charge of your customers&apos; personal information,
         and we process it only to run the connection you set up.
       </p>
 
@@ -67,7 +67,7 @@ export default function SecurityPage() {
       <section className="mt-12">
         <h2 className="text-lg font-medium">Where your data lives</h2>
         <p className="mt-2 text-sm text-stone-600">
-          Everything Agent Gate stores and processes stays in Canada. Results your customers ask for are sent to the AI
+          Everything Vestibule stores and processes stays in Canada. Results your customers ask for are sent to the AI
           assistant they chose, which may be outside Canada; that transfer is the customer&apos;s choice and is shown on the
           consent screen.
         </p>
