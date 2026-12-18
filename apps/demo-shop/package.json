@@ -18,7 +18,7 @@
     "@agent-gate/core": "workspace:*",
     "@modelcontextprotocol/client": "2.5.0",
     "@types/express": "5.0.6",
-    "@types/node": "^22.20.7",
+    "@types/node": "^26.6.12",
     "auth": "workspace:*",
     "gateway": "workspace:*",
     "typescript": "5.9.3",
