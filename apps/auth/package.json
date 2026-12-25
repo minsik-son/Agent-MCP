@@ -15,10 +15,10 @@
   },
   "dependencies": {
     "@agent-gate/core": "workspace:*",
-    "@supabase/supabase-js": "2.120.0",
+    "@supabase/supabase-js": "2.121.0",
     "express": "5.3.0",
     "jose": "6.3.1",
-    "oidc-provider": "9.16.1",
+    "oidc-provider": "9.16.2",
     "openid-client": "6.9.1",
     "zod": "4.6.7"
   },
